@@ -1,0 +1,3047 @@
+---
+title: "Meaning-based guidance of attention in rhesus monkeys: GLMM analyses"
+author: Orhan Soyuhos, 2026
+---
+
+```{r Saved date and time}
+# Get the current date and time
+now <- Sys.time()
+
+# Format the date and time as a string
+current_time <- format(now, "%Y-%m-%d %H:%M:%S")
+
+# Print the current date and time
+cat("Current date and time:", current_time, "\n")
+
+# R version
+print(R.version.string)
+
+
+```
+
+# Setup and libraries
+
+```{r Chunk Settings}
+knitr::opts_chunk$set(warning = FALSE, message = FALSE)
+
+if (Sys.info()["sysname"] == "Windows") {
+  windowsFonts(Arial = windowsFont("Arial"))
+}
+
+```
+
+```{r Libraries, warning=FALSE, message=FALSE, include=FALSE}
+
+# List of required libraries
+required_libraries <- c(
+  "tidyverse",    # includes ggplot2, dplyr, tidyr, readr, tibble, etc.
+  "patchwork",    
+  "ggsignif",
+  "magick",
+  "cowplot",
+  "brms",
+  "posterior",
+  "knitr",
+  "tidybayes",
+  "png",
+  "ggforce",
+  "reticulate",
+  "reshape2",
+  "RColorBrewer",
+  "viridis",
+  "imager",
+  "forcats",
+  "stringr",
+  "car",
+  "bayestestR",
+  # Cardinality matching for the content-matched scene sets (Figure 4 and
+  # Figures S9 and S10). highs is the mixed-integer solver that MatchIt calls.
+  "MatchIt",
+  "highs"
+)
+
+
+# Check that every required package is available, then attach it.
+# Exact versions are recorded in renv.lock; see the README for setup options.
+missing <- required_libraries[
+  !vapply(required_libraries, requireNamespace, logical(1), quietly = TRUE)
+]
+if (length(missing)) {
+  stop("Missing package(s): ", paste(missing, collapse = ", "),
+       ". See the README (How to Run) for how to set up the environment.",
+       call. = FALSE)
+}
+invisible(lapply(required_libraries, library, character.only = TRUE))
+
+# NumPy reads the .npz salience and meaning maps for verify_triplet_plot() (the
+# disabled Figure 1B block). The import is wrapped in tryCatch() so the notebook
+# runs without a Python environment.
+np <- tryCatch(reticulate::import("numpy"), error = function(e) {
+  message("numpy not available - .npz map loading is disabled")
+  NULL
+})
+
+
+```
+
+```{r Setup}
+
+# Figure resolution (dpi) and random seed
+dpi_value <- 600
+seed_n <- 1
+set.seed(seed_n)
+
+# This notebook lives in <capsule>/code/2_GLMM_analyses/; data and figures are two levels up.
+code_dir    <- getwd()
+capsule_dir <- dirname(dirname(code_dir))
+project_dir <- capsule_dir
+# Output folder for figures
+figures_dir <- file.path(capsule_dir, "figures")
+
+# Colors for maps 
+meaning_color <- "#BF1200"
+saliency_color    <- "#0072BD"
+center_proximity_color <- "#006600"
+black_color       <- "black"
+
+# 3 levels each
+meaning_cols <- c(
+  low  = "#FFC20A",
+  mid  = "#BF1200",
+  high = "#911eb4"
+)
+
+saliency_cols <- c(
+  low  = "#42d4f4",
+  mid  = "#0C7BDC",
+  high = "#000075"
+)
+
+center_proximity_cols <- c(
+  low  = "#469990",
+  mid  = "#006600",
+  high = "#808000"
+)
+
+
+```
+
+# Helper functions
+
+```{r Helper Functions }
+
+helper_dir <- file.path(code_dir, "helper_fun")
+if (!dir.exists(helper_dir)) stop("Helper directory not found: ", helper_dir)
+
+# -------------------------
+# IO
+# -------------------------
+source(file.path(helper_dir, "io", "save_plots.R"))
+source(file.path(helper_dir, "io", "maps_io.R"))
+source(file.path(helper_dir, "io", "spatial_helpers.R"))
+
+# -------------------------
+# Modeling
+# -------------------------
+source(file.path(helper_dir, "modeling", "posterior_summaries.R"))
+source(file.path(helper_dir, "modeling", "brms_collinearity.R"))
+source(file.path(helper_dir, "modeling", "bayes_r2_delta.R"))
+source(file.path(helper_dir, "modeling", "model_fit_metrics.R"))
+source(file.path(helper_dir, "modeling", "engagement_stats.R"))
+source(file.path(helper_dir, "modeling", "bayes_r2_familiarity_split.R"))
+source(file.path(helper_dir, "modeling", "viewing_window_stats.R"))
+source(file.path(helper_dir, "modeling", "count_matched_control.R"))
+source(file.path(helper_dir, "modeling", "state_measures.R"))
+source(file.path(helper_dir, "modeling", "sampling_sensitivity.R"))
+source(file.path(helper_dir, "modeling", "dominance_analysis.R"))
+source(file.path(helper_dir, "modeling", "balanced_sets.R"))
+source(file.path(helper_dir, "modeling", "content_control_fits.R"))
+source(file.path(helper_dir, "modeling", "image_statistics_control.R"))
+source(file.path(helper_dir, "modeling", "whole_image_standardization.R"))
+source(file.path(helper_dir, "modeling", "heldout_prediction.R"))
+source(file.path(helper_dir, "modeling", "map_density_correlation.R"))
+source(file.path(helper_dir, "modeling", "temporal_model.R"))
+
+# -------------------------
+# Plotting
+# -------------------------
+source(file.path(helper_dir, "plotting", "theme.R"))
+source(file.path(helper_dir, "plotting", "marginal_effects.R"))
+source(file.path(helper_dir, "plotting", "model_coefficients.R"))
+source(file.path(helper_dir, "plotting", "engagement_plots.R"))
+source(file.path(helper_dir, "plotting", "verify_triplet_plot.R"))
+source(file.path(helper_dir, "plotting", "model_diagnostics_plots.R"))
+source(file.path(helper_dir, "plotting", "r2_decomposition.R"))
+source(file.path(helper_dir, "plotting", "count_control_plot.R"))
+source(file.path(helper_dir, "plotting", "sampling_sensitivity_plot.R"))
+source(file.path(helper_dir, "plotting", "dominance_plot.R"))
+source(file.path(helper_dir, "plotting", "content_control_plots.R"))
+source(file.path(helper_dir, "plotting", "heldout_plot.R"))
+source(file.path(helper_dir, "plotting", "map_density_plot.R"))
+source(file.path(helper_dir, "plotting", "scene_examples_plot.R"))
+source(file.path(helper_dir, "plotting", "temporal_model_plot.R"))
+source(file.path(helper_dir, "plotting", "window_examples_plot.R"))
+
+```
+
+
+# Data and Figure 1
+
+## Fixation data and Figure 1b
+
+```{r Figure 1ab}
+
+Vennie_dir_path <- file.path(project_dir, "data", "recordings", "Vennie", "093025_block1", "secondary_data")
+Vennie_fixation_data <- read_csv(file.path(Vennie_dir_path, "fixations_data.csv"), show_col_types = FALSE) %>%
+  filter(FixationNumber != 1) %>%
+  mutate(FixationNumber = FixationNumber - 1) %>%
+  tibble::rowid_to_column(var = "row_id") %>%
+  select(-row_id)
+
+Isaac_dir_path <- file.path(project_dir, "data", "recordings", "Isaac", "100225_block1", "secondary_data")
+Isaac_fixation_data <- read_csv(file.path(Isaac_dir_path, "fixations_data.csv"), show_col_types = FALSE) %>%
+  filter(FixationNumber != 1) %>%
+  mutate(FixationNumber = FixationNumber - 1) %>%
+  tibble::rowid_to_column(var = "row_id") %>%
+  select(-row_id)
+
+
+window_size <- 115
+
+# Figure 1B is disabled by default: uncomment the block below to regenerate
+# figures/figure_1b. verify_triplet_plot() reads the .npz maps through NumPy
+# (reticulate), so the block needs a Python environment with numpy. The scene it
+# shows is a familiar scene, whose photograph and maps are not shared publicly.
+#
+# fixation_data <- Vennie_fixation_data
+# image_dir_path <- file.path(project_dir, "data", "images", "scenes")
+# salience_map_path <- file.path(project_dir, "data", "images", "maps", "salience_1440x1080")
+# meaning_map_path <- file.path(project_dir, "data", "images", "maps", "meaning_1440x1080")
+# image_size <- c(1080, 1440)
+# 
+# # Define the list of scene names
+# scenes_to_process <- c("familiar_83")   # the scene shown in Fig. 1B
+# 
+# # Define the boolean options for drawing circles
+# circle_options <- c(TRUE)               # Fig. 1B draws the ~3-deg sampling windows
+# 
+# # Iterate through each scene name
+# for (scene_name in scenes_to_process) {
+#   # Iterate through each option for drawing circles
+#   for (should_draw_circles in circle_options) {
+#
+#     # Report the scene being drawn
+#     cat(sprintf("Processing: Scene='%s', Draw Circles=%s\n", scene_name, toupper(should_draw_circles)))
+# 
+#     # 1. Generate the plot for the current combination
+#     current_figure <- verify_triplet_plot(
+#       fixation_data                  = fixation_data,
+#       current_scene_name             = scene_name,
+#       image_dir                      = image_dir_path,
+#       salience_map_dir               = salience_map_path,
+#       meaning_map_dir                = meaning_map_path,
+#       window_size                    = window_size,
+#       image_size                     = image_size,
+#       plot_fixations                 = TRUE,
+#       draw_circles                   = should_draw_circles,
+#       annotate_fixation_order        = FALSE,
+#       fixation_ring_idx              = 4,
+#       nonfix_ring_idx                = 15
+#     )
+# 
+#     # 2. Output filename
+#     file_name_str <- "figure_1b"
+#
+#     # 3. Save as PNG and PDF (save_plots_inch(), helper_fun/io/save_plots.R)
+#     save_plots_inch(
+#       plot = current_figure,
+#       base_filename = file_name_str,
+#       width = 20,
+#       height = 4
+#     )
+# 
+#   }
+# }
+
+```
+
+## Figure 1cd
+
+```{r Figure 1cd}
+
+## Define directories
+monkey    <- "Vennie"
+session   <- "093025_block1"
+data_dir_Vennie <- file.path(project_dir, "data", "recordings", monkey, session, "secondary_data")
+R_output_Vennie  <- file.path(data_dir_Vennie, "R_output")
+if (!dir.exists(R_output_Vennie)) {
+  dir.create(R_output_Vennie, recursive = TRUE)
+}
+
+monkey    <- "Isaac"
+session   <- "100225_block1"
+data_dir_Isaac <- file.path(project_dir, "data", "recordings", monkey, session, "secondary_data")
+R_output_Isaac  <- file.path(data_dir_Isaac, "R_output")
+if (!dir.exists(R_output_Isaac)) {
+  dir.create(R_output_Isaac, recursive = TRUE)
+}
+
+## Load the GLMM data
+# Vennie
+data_file_Vennie  <- file.path(data_dir_Vennie, "GLMM_data.csv")
+if (!file.exists(data_file_Vennie)) stop("Data file not found: ", data_file_Vennie)
+df_GLMM_Vennie <- read.csv(data_file_Vennie)
+
+# Isaac
+data_file_Isaac  <- file.path(data_dir_Isaac, "GLMM_data.csv")
+if (!file.exists(data_file_Isaac)) stop("Data file not found: ", data_file_Isaac)
+df_GLMM_Isaac <- read.csv(data_file_Isaac)
+
+# Figure
+predictors_to_plot <- c("meaning", "salience", "center_proximity")
+figure_1c_V <- plot_predictor_distributions(df_GLMM_Vennie, predictors_to_plot, 
+                                            hue_col = "Fixated", 
+                                            hue_order = c(1, 0),
+                                            y_limits = c(0, 0.45),
+                                            y_breaks = c(0, 0.2, 0.4))
+
+figure_1d_I <- plot_predictor_distributions(df_GLMM_Isaac, predictors_to_plot, 
+                                            hue_col = "Fixated", 
+                                            hue_order = c(1, 0),
+                                            y_limits = c(0, 0.45),
+                                            y_breaks = c(0, 0.2, 0.4))
+
+# Figure
+figure_1_cd <- (wrap_elements(full = figure_1c_V) +
+                    wrap_elements(full = figure_1d_I)) +
+  plot_annotation(tag_levels = list(c("C", "D"))) &
+  theme(plot.tag = element_text(size = 9),
+        plot.margin = margin(1, 2, 1, 1))
+
+save_plots(
+  plot = figure_1_cd,
+  base_filename = "figure_1_cd",
+  width = 160,
+  height = 31,
+  dir_path = figures_dir
+)
+
+knitr::include_graphics(file.path(figures_dir, "figure_1_cd.png"), dpi = dpi_value)
+
+
+```
+
+
+# Fixation model
+
+```{r Fixation model - Vennie}
+
+# Bayesian GLMM analysis
+model_file <- file.path(R_output_Vennie, "fixation_model.rds")
+# Load existing model or fit a new one
+fit_fixation_GLMM_Vennie <- load_or_fit_brms(
+  model_file,
+  quote(brm(
+    formula = Fixated ~ meaning * salience * center_proximity + (1|Scene),
+    data    = df_GLMM_Vennie,
+    family  = bernoulli(link = "logit"),
+    iter    = 6000,
+    warmup  = 2000,
+    chains  = 4,
+    control = list(adapt_delta = 0.95),
+    seed = seed_n
+  ))
+)
+
+
+```
+
+
+```{r Fixation model - Isaac}
+
+# Bayesian GLMM analysis
+model_file <- file.path(R_output_Isaac, "fixation_model.rds")
+# Load existing model or fit a new one
+fit_fixation_GLMM_Isaac <- load_or_fit_brms(
+  model_file,
+  quote(brm(
+    formula = Fixated ~ meaning * salience * center_proximity + (1|Scene),
+    data    = df_GLMM_Isaac,
+    family  = bernoulli(link = "logit"),
+    iter    = 6000,
+    warmup  = 2000,
+    chains  = 4,
+    control = list(adapt_delta = 0.95),
+    seed = seed_n
+  ))
+)
+
+
+```
+
+## Table 1
+
+```{r Table 1}
+
+# ------------------------------------------------------------
+#                           Vennie
+# ------------------------------------------------------------
+
+# Display model summary
+print(summary(fit_fixation_GLMM_Vennie))
+draws_fixation_GLMM_Vennie <- as_draws_df(fit_fixation_GLMM_Vennie)
+
+# HDI
+bayestestR::hdi(draws_fixation_GLMM_Vennie$b_Intercept, ci = 0.95)
+bayestestR::hdi(draws_fixation_GLMM_Vennie$b_meaning, ci = 0.95)
+bayestestR::hdi(draws_fixation_GLMM_Vennie$b_salience, ci = 0.95)
+bayestestR::hdi(draws_fixation_GLMM_Vennie$b_center_proximity, ci = 0.95)
+bayestestR::hdi(draws_fixation_GLMM_Vennie$`b_meaning:salience`, ci = 0.95)
+bayestestR::hdi(draws_fixation_GLMM_Vennie$`b_meaning:center_proximity`, ci = 0.95)
+bayestestR::hdi(draws_fixation_GLMM_Vennie$`b_salience:center_proximity`, ci = 0.95)
+bayestestR::hdi(draws_fixation_GLMM_Vennie$sd_Scene__Intercept, ci = 0.95)
+
+# P(β > 0 | data)
+b_cols <- grep("^b_", names(draws_fixation_GLMM_Vennie), value = TRUE)
+sd_cols <- grep("^sd_Scene__Intercept$", names(draws_fixation_GLMM_Vennie), value = TRUE)
+all_cols <- c(b_cols, sd_cols)
+p_gt0 <- sapply(all_cols, \(nm) mean(draws_fixation_GLMM_Vennie[[nm]] > 0))
+p_lt0 <- sapply(all_cols, \(nm) mean(draws_fixation_GLMM_Vennie[[nm]] < 0))
+labels <- c(
+  sub("^b_", "", b_cols),
+  if (length(sd_cols) == 1) "SD(Scene intercept)" else sd_cols
+)
+out_fixation_GLMM_Vennie <- data.frame(
+  Parameter = labels,
+  P_gt_0 = p_gt0,
+  P_lt_0 = p_lt0
+)
+out_fixation_GLMM_Vennie[order(out_fixation_GLMM_Vennie$P_gt_0, decreasing = TRUE), ]
+
+# ------------------------------------------------------------
+#                           Isaac
+# ------------------------------------------------------------
+
+# Display model summary
+print(summary(fit_fixation_GLMM_Isaac))
+draws_fixation_GLMM_Isaac <- as_draws_df(fit_fixation_GLMM_Isaac)
+
+# HDI
+bayestestR::hdi(draws_fixation_GLMM_Isaac$b_Intercept, ci = 0.95)
+bayestestR::hdi(draws_fixation_GLMM_Isaac$b_meaning, ci = 0.95)
+bayestestR::hdi(draws_fixation_GLMM_Isaac$b_salience, ci = 0.95)
+bayestestR::hdi(draws_fixation_GLMM_Isaac$b_center_proximity, ci = 0.95)
+bayestestR::hdi(draws_fixation_GLMM_Isaac$`b_meaning:salience`, ci = 0.95)
+bayestestR::hdi(draws_fixation_GLMM_Isaac$`b_meaning:center_proximity`, ci = 0.95)
+bayestestR::hdi(draws_fixation_GLMM_Isaac$`b_salience:center_proximity`, ci = 0.95)
+bayestestR::hdi(draws_fixation_GLMM_Isaac$sd_Scene__Intercept, ci = 0.95)
+
+# P(β > 0 | data)
+b_cols <- grep("^b_", names(draws_fixation_GLMM_Isaac), value = TRUE)
+sd_cols <- grep("^sd_Scene__Intercept$", names(draws_fixation_GLMM_Isaac), value = TRUE)
+all_cols <- c(b_cols, sd_cols)
+p_gt0 <- sapply(all_cols, \(nm) mean(draws_fixation_GLMM_Isaac[[nm]] > 0))
+p_lt0 <- sapply(all_cols, \(nm) mean(draws_fixation_GLMM_Isaac[[nm]] < 0))
+labels <- c(
+  sub("^b_", "", b_cols),
+  if (length(sd_cols) == 1) "SD(Scene intercept)" else sd_cols
+)
+out_fixation_GLMM_Isaac <- data.frame(
+  Parameter = labels,
+  P_gt_0 = p_gt0,
+  P_lt_0 = p_lt0
+)
+out_fixation_GLMM_Isaac[order(out_fixation_GLMM_Isaac$P_gt_0, decreasing = TRUE), ]
+
+
+```
+
+## Whole-image standardization
+
+```{r Whole-image standardization}
+
+## The predictors enter the Fixation model z-scored across the sampled locations
+## (fixations and their matched non-fixated controls), so each coefficient is per
+## standard deviation of the predictor among sampled locations.
+## ../1_create_GLMM_data/whole_image/create_GLMM_data_wholeimage.py re-expresses
+## the same rows per standard deviation of the predictor across the whole image
+## (mean and SD over every pixel position of every analyzed scene, predictor
+## evaluated as at the sampled locations). The model is refitted on that table and
+## compared with the main fit; the numbers are quoted in the Methods (Model specifications).
+
+standardization_comparison <- bind_rows(lapply(
+  list(list(name = "Monkey V", dir = data_dir_Vennie, out = R_output_Vennie,
+            published = fit_fixation_GLMM_Vennie),
+       list(name = "Monkey I", dir = data_dir_Isaac,  out = R_output_Isaac,
+            published = fit_fixation_GLMM_Isaac)),
+  function(s) {
+
+    data_file <- file.path(s$dir, "GLMM_data_wholeimage.csv")
+    if (!file.exists(data_file)) {
+      stop("Data file not found: ", data_file,
+           "
+Run ../1_create_GLMM_data/whole_image/create_GLMM_data_wholeimage.py first.")
+    }
+    df_wholeimage <- read.csv(data_file)
+
+    fit_wholeimage <- load_or_fit_brms(
+      file.path(s$out, "fixation_model_wholeimage.rds"),
+      quote(brm(
+        formula = Fixated ~ meaning * salience * center_proximity + (1|Scene),
+        data    = df_wholeimage,
+        family  = bernoulli(link = "logit"),
+        iter    = 6000,
+        warmup  = 2000,
+        chains  = 4,
+        control = list(adapt_delta = 0.95),
+        seed = seed_n
+      ))
+    )
+
+    # A cached fit must never be paired with data it was not estimated on.
+    stopifnot(nrow(fit_wholeimage$data) == nrow(df_wholeimage),
+              isTRUE(all.equal(sort(fit_wholeimage$data$meaning),
+                               sort(df_wholeimage$meaning), tolerance = 1e-8)))
+
+    print_standardization_comparison(
+      compare_standardizations(s$published, fit_wholeimage, s$name))
+  }))
+
+
+```
+
+## Monkey V
+
+### Figure 2a
+
+```{r Figure 2a - Vennie}
+
+# Names of all fixed-effect coefficients in the model
+all_terms <- tidybayes::get_variables(fit_fixation_GLMM_Vennie) %>%
+  stringr::str_subset("^b_") %>%
+  stringr::str_remove("^b_")
+
+# Keep only the Intercept, main effects, and two-way interactions
+params_to_keep <- all_terms[stringr::str_count(all_terms, ":") < 2]
+
+# Model results
+figure_2a_V <- create_coefficient_plot(
+  fit = fit_fixation_GLMM_Vennie,
+  params_to_plot = params_to_keep,
+  x_breaks = c(0, 0.3, 0.6),
+  x_limits = c(-0.27, 0.85)
+)
+
+# Marginal effect plot
+figure_2c_V <- create_marginal_effects_faceted(
+  df_GLMM = df_GLMM_Vennie,
+  fit = fit_fixation_GLMM_Vennie,
+  summarize_preds = summarize_preds,
+  meaning_color = meaning_color,
+  saliency_color = saliency_color,
+  center_proximity_color = center_proximity_color
+)
+
+```
+
+
+### Figure 2c
+
+```{r Figure 2c - Vennie}
+
+# Marginal effect plot
+figure_2c_V <- create_marginal_effects_faceted(
+  df_GLMM = df_GLMM_Vennie,
+  fit = fit_fixation_GLMM_Vennie,
+  summarize_preds = summarize_preds,
+  meaning_color = meaning_color,
+  saliency_color = saliency_color,
+  center_proximity_color = center_proximity_color
+)
+
+## The probabilities the Results quote from these curves.
+print_fixation_probabilities(fit_fixation_GLMM_Vennie, "Monkey V")
+
+```
+
+
+### Figure 2e
+
+```{r Figure 2e - Vennie}
+
+# Figures
+figure_2e_V <- plot_predprob_by_outcome(
+  fit   = fit_fixation_GLMM_Vennie,
+  df    = df_GLMM_Vennie,
+  y_col = "Fixated"
+)
+
+```
+
+### Figure 2g
+
+```{r Figure 2g - Vennie}
+
+# Incremental (Δ) Bayes R2 of the three main predictors: each reduced model drops
+# the predictor together with every interaction that contains it
+form_no_meaning  <- bf(Fixated ~ salience * center_proximity + (1|Scene))
+form_no_salience <- bf(Fixated ~ meaning  * center_proximity + (1|Scene))
+form_no_center   <- bf(Fixated ~ meaning  * salience         + (1|Scene))
+
+# Incremental R2 of each predictor (Monkey V)
+delta_table_Vennie <- delta_table_main_effects(
+  full_fit = fit_fixation_GLMM_Vennie,
+  out_dir  = R_output_Vennie,
+  seed_n   = seed_n
+)
+print(delta_table_Vennie)
+
+# Bayes R2
+r2_mean_Vennie <- brms::bayes_R2(fit_fixation_GLMM_Vennie, re_formula = NA) 
+print(r2_mean_Vennie)
+# Explained variance (%)
+pct_V <- tidy_delta_main_pct(delta_table_Vennie, r2_mean = r2_mean_Vennie["R2", "Estimate"], monkey_label = "Monkey V")
+print(pct_V)
+
+# Figure
+figure_2g_V <- plot_r2_decomp_pct(pct_V, 
+                                  y_limits = c(-10, 40),
+                                  y_breaks = c(-10, 0, 20, 40))
+
+
+```
+
+
+## Monkey I
+
+### Figure 2b
+
+```{r Figure 2b - Isaac}
+
+# Names of all fixed-effect coefficients in the model
+all_terms <- tidybayes::get_variables(fit_fixation_GLMM_Isaac) %>%
+  stringr::str_subset("^b_") %>%
+  stringr::str_remove("^b_")
+
+# Keep only the Intercept, main effects, and two-way interactions
+params_to_keep <- all_terms[stringr::str_count(all_terms, ":") < 2]
+
+# Model results
+figure_2b_I <- create_coefficient_plot(
+  fit = fit_fixation_GLMM_Isaac,
+  params_to_plot = params_to_keep,
+  x_breaks = c(0, 0.3, 0.6),
+  x_limits = c(-0.27, 0.85)
+)
+
+# Marginal effect plot
+figure_2d_I <- create_marginal_effects_faceted(
+  df_GLMM = df_GLMM_Isaac,
+  fit = fit_fixation_GLMM_Isaac,
+  summarize_preds = summarize_preds,
+  meaning_color = meaning_color,
+  saliency_color = saliency_color,
+  center_proximity_color = center_proximity_color
+)
+
+
+```
+
+
+### Figure 2d
+
+```{r Figure 2d - Isaac}
+
+# Marginal effect plot
+figure_2d_I <- create_marginal_effects_faceted(
+  df_GLMM = df_GLMM_Isaac,
+  fit = fit_fixation_GLMM_Isaac,
+  summarize_preds = summarize_preds,
+  meaning_color = meaning_color,
+  saliency_color = saliency_color,
+  center_proximity_color = center_proximity_color
+)
+
+## The probabilities the Results quote from these curves.
+print_fixation_probabilities(fit_fixation_GLMM_Isaac, "Monkey I")
+
+```
+
+
+### Figure 2f
+
+```{r Figure 2f - Isaac}
+
+figure_2f_I <- plot_predprob_by_outcome(
+  fit   = fit_fixation_GLMM_Isaac,
+  df    = df_GLMM_Isaac,
+  y_col = "Fixated"
+)
+
+```
+
+
+### Figure 2h
+
+```{r Figure 2h - Isaac}
+
+# Incremental (Δ) Bayes R2 of the three main predictors: each reduced model drops
+# the predictor together with every interaction that contains it
+form_no_meaning  <- bf(Fixated ~ salience * center_proximity + (1|Scene))
+form_no_salience <- bf(Fixated ~ meaning  * center_proximity + (1|Scene))
+form_no_center   <- bf(Fixated ~ meaning  * salience         + (1|Scene))
+
+# Incremental R2 of each predictor (Monkey I)
+delta_table_Isaac <- delta_table_main_effects(
+  full_fit = fit_fixation_GLMM_Isaac,
+  out_dir  = R_output_Isaac,
+  seed_n   = seed_n
+)
+print(delta_table_Isaac)
+
+# Bayes R2
+r2_mean_Isaac <- brms::bayes_R2(fit_fixation_GLMM_Isaac, re_formula = NA)       
+print(r2_mean_Isaac)
+# Explained variance (%)
+pct_I <- tidy_delta_main_pct(delta_table_Isaac,  r2_mean = r2_mean_Isaac["R2", "Estimate"], monkey_label = "Monkey I")
+print(pct_I)
+
+# Figure
+figure_2h_I <- plot_r2_decomp_pct(pct_I,
+                                  y_limits = c(-10, 40),
+                                  y_breaks = c(-10, 0, 20, 40))
+
+```
+
+## Figure 2
+
+```{r Figure 2}
+
+# Figure
+figure_2_abcd <-((figure_2a_V / figure_2b_I) | (figure_2c_V / figure_2d_I)) +
+  plot_layout(widths = c(1, 3)) +
+  plot_annotation(tag_levels = 'A') &
+  theme(plot.tag = element_text(size = 9))
+
+
+save_plots(
+  plot = figure_2_abcd,
+  base_filename = "figure_2_abcd",  
+  width = 180,
+  height = 120,         
+  dir_path = figures_dir
+)
+
+# Figure
+figure_2_efgh <- (figure_2e_V | figure_2f_I | figure_2g_V | figure_2h_I) +
+  plot_layout(widths = c(1, 1, 1, 1)) +
+  plot_annotation(tag_levels = list(c("E", "F", "G", "H"))) &
+  theme(plot.tag = element_text(size = 9),
+        axis.title.x = element_text(margin = margin(t = 3)),
+        plot.margin = margin(2, 5.5, 2, 5.5))
+
+
+save_plots(
+  plot = figure_2_efgh,
+  base_filename = "figure_2_efgh",
+  width = 175,
+  height = 47,
+  dir_path = figures_dir
+)
+
+knitr::include_graphics(file.path(figures_dir, c("figure_2_abcd.png", "figure_2_efgh.png")),
+                        dpi = dpi_value)
+
+
+```
+
+## Figure 3
+
+```{r Figure 3}
+
+# Posterior difference in fixation probability between high and low salience
+# (+2 vs -2 SD) at meaning -2, 0 and +2 SD
+deltaP_vennie <- summ_deltaP(fit_fixation_GLMM_Vennie)
+deltaP_isaac  <- summ_deltaP(fit_fixation_GLMM_Isaac)
+
+deltaP_vennie
+deltaP_isaac
+
+
+# Meaning × Salience
+figure_3a <- plot_GLMM_interaction(
+  fit         = fit_fixation_GLMM_Vennie,
+  df          = df_GLMM_Vennie,
+  var_x       = "meaning",
+  var_group   = "salience",
+  level_list  = c(-2, 0, +2),
+  colors      = c("#BF00AC", "#BF1200", "#ADBF00")
+)
+
+# Meaning × Salience
+figure_3b <- plot_GLMM_interaction(
+  fit         = fit_fixation_GLMM_Isaac,
+  df          = df_GLMM_Isaac,
+  var_x       = "meaning",
+  var_group   = "salience",
+  level_list  = c(-2, 0, +2),
+  colors      = c("#BF00AC", "#BF1200", "#ADBF00")
+)
+
+## Panel C: example 3-degree windows (helper_fun/plotting/window_examples_plot.R). Each
+## animal's sampled locations fall into nine groups, by thirds of meaning and of salience.
+## In every group, the examples come from the 25 locations closest to the
+## group's median meaning and salience (one per scene): two per animal, each scene once.
+## select_window_examples() checks the list against that rule and adds the fixation
+## probability each animal's Fixation model predicts at the window's meaning and salience.
+## Groups are named "<meaning third> <salience third>".
+figure_3c_picks <- tribble(
+  ~group,          ~monkey,    ~Scene,
+  "High Low",      "Monkey V", "familiar_71",  "High Low",      "Monkey I", "novel_38",
+  "High Low",      "Monkey V", "novel_3",      "High Low",      "Monkey I", "familiar_41",
+  "High Middle",   "Monkey V", "novel_33",     "High Middle",   "Monkey I", "familiar_26",
+  "High Middle",   "Monkey V", "novel_44",     "High Middle",   "Monkey I", "novel_83",
+  "High High",     "Monkey V", "familiar_65",  "High High",     "Monkey I", "familiar_33",
+  "High High",     "Monkey V", "novel_34",     "High High",     "Monkey I", "novel_30",
+  "Middle Low",    "Monkey V", "novel_96",     "Middle Low",    "Monkey I", "novel_37",
+  "Middle Low",    "Monkey V", "novel_32",     "Middle Low",    "Monkey I", "familiar_97",
+  "Middle Middle", "Monkey V", "novel_97",     "Middle Middle", "Monkey I", "familiar_89",
+  "Middle Middle", "Monkey V", "familiar_87",  "Middle Middle", "Monkey I", "familiar_25",
+  "Middle High",   "Monkey V", "novel_92",     "Middle High",   "Monkey I", "familiar_1",
+  "Middle High",   "Monkey V", "familiar_83",  "Middle High",   "Monkey I", "novel_94",
+  "Low Low",       "Monkey V", "familiar_48",  "Low Low",       "Monkey I", "novel_54",
+  "Low Low",       "Monkey V", "familiar_22",  "Low Low",       "Monkey I", "novel_72",
+  "Low Middle",    "Monkey V", "familiar_80",  "Low Middle",    "Monkey I", "familiar_69",
+  "Low Middle",    "Monkey V", "familiar_82",  "Low Middle",    "Monkey I", "novel_61",
+  "Low High",      "Monkey V", "familiar_7",   "Low High",      "Monkey I", "familiar_54",
+  "Low High",      "Monkey V", "familiar_59",  "Low High",      "Monkey I", "familiar_11"
+)
+
+figure_3c_examples <- select_window_examples(
+  dfs   = list("Monkey V" = df_GLMM_Vennie, "Monkey I" = df_GLMM_Isaac),
+  fits  = list("Monkey V" = fit_fixation_GLMM_Vennie, "Monkey I" = fit_fixation_GLMM_Isaac),
+  picks = figure_3c_picks
+)
+print(figure_3c_examples %>%
+        select(group, monkey, Scene, rank, Fixated, meaning, salience, p_fix), n = Inf)
+
+## Panel C is cut from the scene photographs. The photographs of the familiar scenes
+## are not shared publicly (see the README); without them, figures/figure_3 is kept
+## as shipped.
+figure_3c_scene_dir <- file.path(project_dir, "data", "images", "scenes")
+if (scene_files_present(figure_3c_scene_dir, figure_3c_examples$Scene)) {
+  figure_3c <- plot_window_examples(
+    figure_3c_examples,
+    scene_dir = figure_3c_scene_dir,
+    colors    = c("#BF00AC", "#BF1200", "#ADBF00")
+  )
+
+  ## wrap_elements(full = ): panel C takes the whole height of its column rather than
+  ## lining up with the plotting areas of A and B, which leave room for their axes.
+  figure_3 <- (figure_3a | figure_3b | wrap_elements(full = figure_3c)) +
+    plot_layout(widths = c(1, 1, 1)) +
+    plot_annotation(tag_levels = 'A') &
+    theme(plot.tag = element_text(size = 9))
+
+  save_plots(
+    plot = figure_3,
+    base_filename = "figure_3",
+    width = 180,
+    height = 70
+  )
+} else {
+  cat("Scene photographs not found: figures/figure_3 is kept as shipped.\n")
+}
+
+knitr::include_graphics(file.path(figures_dir, "figure_3.png"), dpi = dpi_value)
+
+
+```
+
+# Familiarity model
+
+## Monkey V
+
+```{r Familiarity model - Vennie}
+
+# Bayesian GLMM analysis
+model_file <- file.path(R_output_Vennie, "familiarity_model.rds")
+# Load existing model or fit a new one
+fit_familiarity_GLMM_Vennie <- load_or_fit_brms(
+  model_file,
+  quote(brm(
+    formula = Fixated ~ meaning * salience * center_proximity * Familiarity + (1|Scene),
+    data    = df_GLMM_Vennie,
+    family  = bernoulli(link = "logit"),
+    iter    = 6000,
+    warmup  = 2000,
+    chains  = 4,
+    control = list(adapt_delta = 0.95),
+    seed = seed_n
+  ))
+)
+
+```
+
+
+
+## Monkey I
+
+```{r Familiarity model - Isaac}
+
+# Bayesian GLMM analysis
+model_file <- file.path(R_output_Isaac, "familiarity_model.rds")
+# Load existing model or fit a new one
+fit_familiarity_GLMM_Isaac <- load_or_fit_brms(
+  model_file,
+  quote(brm(
+    formula = Fixated ~ meaning * salience * center_proximity * Familiarity + (1|Scene),
+    data    = df_GLMM_Isaac,
+    family  = bernoulli(link = "logit"),
+    iter    = 6000,
+    warmup  = 2000,
+    chains  = 4,
+    control = list(adapt_delta = 0.95),
+    seed = seed_n
+  ))
+)
+
+
+```
+
+## Content-matched familiarity models
+
+```{r Content-matched familiarity models}
+
+## The familiarity effects reported in Figure 4 come from scenes matched for
+## content, not from all analyzed scenes. The Figures S9 and S10 chunk below
+## compares the content of the familiar and unfamiliar sets.
+##
+## Matched sets are built by cardinality matching at two balance criteria:
+##
+##   0.1 SD   the primary analysis, reported in Figure 4 and the Results.
+##   0.05 SD  a twice-as-strict sensitivity check, reported in Figure S10.
+##
+## The all-scenes fits above appear in Figure S10 as "All scenes".
+
+balanced_sets <- build_balanced_sets(capsule_dir)
+print_balanced_sets(balanced_sets)
+
+content_fits <- fit_content_control(balanced_sets, capsule_dir, seed_n = seed_n)
+
+## The primary criterion is the first level in balanced_sets$models.
+primary_key <- balanced_sets$models[[1]]$key
+
+.matched_fit <- function(block_dir) readRDS(file.path(
+  capsule_dir, "data/recordings", block_dir, "secondary_data/R_output",
+  "content_control", sprintf("familiarity_matched_%s.rds", primary_key)))
+
+.matched_data <- function(df, monkey_name) {
+  keep <- balanced_sets$scenes$scene[balanced_sets$scenes$key == primary_key &
+                                       balanced_sets$scenes$monkey == monkey_name]
+  df[df$Scene %in% keep, ]
+}
+
+fit_familiarity_matched_Vennie <- .matched_fit("Vennie/093025_block1")
+fit_familiarity_matched_Isaac  <- .matched_fit("Isaac/100225_block1")
+df_matched_Vennie <- .matched_data(df_GLMM_Vennie, "Monkey V")
+df_matched_Isaac  <- .matched_data(df_GLMM_Isaac,  "Monkey I")
+
+## The fit and the data frame passed alongside it must be the same scenes.
+stopifnot(nrow(fit_familiarity_matched_Vennie$data) == nrow(df_matched_Vennie),
+          nrow(fit_familiarity_matched_Isaac$data)  == nrow(df_matched_Isaac))
+
+## The Results quote the effect of meaning within familiar scenes: Familiarity is
+## coded 0 (unfamiliar) and 1 (familiar), so it is the meaning coefficient plus the
+## meaning x familiarity interaction, computed draw by draw.
+for (s in list(list(name = "Monkey V", fit = fit_familiarity_matched_Vennie),
+               list(name = "Monkey I", fit = fit_familiarity_matched_Isaac))) {
+  stopifnot(setequal(unique(s$fit$data$Familiarity), c(0, 1)))
+  d <- as_draws_df(s$fit)
+  x <- d$b_meaning + d$`b_meaning:Familiarity`
+  h <- bayestestR::hdi(x, ci = 0.95)
+  cat(sprintf("%s: meaning in familiar scenes %+.3f [%+.3f, %+.3f], P(beta > 0) = %.4f\n",
+              s$name, mean(x), h$CI_low, h$CI_high, mean(x > 0)))
+}
+
+```
+
+### Figure 4b
+
+```{r Figure 4b - Vennie}
+
+# Names of all fixed-effect coefficients in the model
+all_terms <- tidybayes::get_variables(fit_familiarity_matched_Vennie) %>%
+  stringr::str_subset("^b_") %>%
+  stringr::str_remove("^b_")
+# Keep the Familiarity main effect and only the two-way interactions that include Familiarity
+params_to_keep <- all_terms[
+  str_detect(all_terms, "(^|:)Familiarity($|:)") &
+    str_count(all_terms, ":") <= 1
+]
+
+# Model results
+figure_4b_V <- create_coefficient_plot(
+  fit = fit_familiarity_matched_Vennie,
+  params_to_plot = params_to_keep,
+  # The axis range covers every interval of the matched-scene fits: an interval
+  # that crosses an axis limit is dropped entirely rather than truncated.
+  x_breaks = c(-0.6, -0.3, 0, 0.3, 0.6),
+  x_limits = c(-0.67, 0.6)
+)
+
+
+```
+
+### Figure 4dfh
+
+```{r Figure 4dfh - Vennie}
+
+## Interactions
+# Meaning × Familiarity (Figure 4D)
+figure_4d_V <- plot_GLMM_interaction(
+  fit         = fit_familiarity_matched_Vennie,
+  df          = df_matched_Vennie,
+  var_x       = "meaning",
+  var_group   = "Familiarity",
+  level_list  = c(0, 1),
+  colors      = c("gray40", meaning_color),
+  group_is_categorical = TRUE
+)
+
+# Salience × Familiarity (Figure 4F)
+figure_4e_V <- plot_GLMM_interaction(
+  fit         = fit_familiarity_matched_Vennie,
+  df          = df_matched_Vennie,
+  var_x       = "salience",
+  var_group   = "Familiarity",
+  level_list  = c(0, 1),
+  colors      = c("gray40", saliency_color),
+  group_is_categorical = TRUE
+)
+
+
+# Center Proximity × Familiarity (Figure 4H)
+figure_4f_V <- plot_GLMM_interaction(
+  fit         = fit_familiarity_matched_Vennie,
+  df          = df_matched_Vennie,
+  var_x       = "center_proximity",
+  var_group   = "Familiarity",
+  level_list  = c(0, 1),
+  colors      = c("gray40", center_proximity_color),
+  group_is_categorical = TRUE
+)
+
+
+## Contrast insets: a square inset gives the posterior mean and 95% HDI of the
+## familiar - unfamiliar difference in fixation probability across that predictor's
+## range. The ribbons of the main panel show the uncertainty of each condition, the
+## inset that of the difference itself.
+figure_4d_V <- add_contrast_inset(figure_4d_V, fit_familiarity_matched_Vennie, "meaning")
+figure_4e_V <- add_contrast_inset(figure_4e_V, fit_familiarity_matched_Vennie, "salience")
+figure_4f_V <- add_contrast_inset(figure_4f_V, fit_familiarity_matched_Vennie, "center_proximity")
+
+## The values the Results quote from the meaning inset: the difference at -2 and +2 SD.
+print_familiarity_contrast(fit_familiarity_matched_Vennie, "meaning", at = -2,
+                           monkey_name = "Monkey V")
+print_familiarity_contrast(fit_familiarity_matched_Vennie, "meaning", at = 2,
+                           monkey_name = "Monkey V")
+
+figure_4def <- (figure_4d_V | figure_4e_V | figure_4f_V) +
+  plot_layout(widths = c(1, 1, 1)) +
+  plot_annotation(tag_levels = 'A') &
+  theme(plot.tag = element_text(size = 9))
+
+
+```
+
+
+### Figure 4c
+
+```{r Figure 4c - Isaac}
+
+# Names of all fixed-effect coefficients in the model
+all_terms <- tidybayes::get_variables(fit_familiarity_matched_Isaac) %>%
+  stringr::str_subset("^b_") %>%
+  stringr::str_remove("^b_")
+
+# Keep the Familiarity main effect and only the two-way interactions that include Familiarity
+params_to_keep <- all_terms[
+  str_detect(all_terms, "(^|:)Familiarity($|:)") &
+    str_count(all_terms, ":") <= 1
+]
+
+# Model results
+figure_4c_I <- create_coefficient_plot(
+  fit = fit_familiarity_matched_Isaac,
+  params_to_plot = params_to_keep,
+  # The axis range covers every interval of the matched-scene fits: an interval
+  # that crosses an axis limit is dropped entirely rather than truncated.
+  x_breaks = c(-0.6, -0.3, 0, 0.3, 0.6),
+  x_limits = c(-0.67, 0.6)
+)
+
+```
+
+### Figure 4egi
+
+```{r Figure 4egi - Isaac}
+
+## Interactions
+# Meaning × Familiarity (Figure 4E)
+figure_4g_I <- plot_GLMM_interaction(
+  fit         = fit_familiarity_matched_Isaac,
+  df          = df_matched_Isaac,
+  var_x       = "meaning",
+  var_group   = "Familiarity",
+  level_list  = c(0, 1),
+  colors      = c("gray40", meaning_color),
+  group_is_categorical = TRUE
+)
+
+# Salience × Familiarity (Figure 4G)
+figure_4h_I <- plot_GLMM_interaction(
+  fit         = fit_familiarity_matched_Isaac,
+  df          = df_matched_Isaac,
+  var_x       = "salience",
+  var_group   = "Familiarity",
+  level_list  = c(0, 1),
+  colors      = c("gray40", saliency_color),
+  group_is_categorical = TRUE
+)
+
+
+# Center Proximity × Familiarity (Figure 4I)
+figure_4i_I <- plot_GLMM_interaction(
+  fit         = fit_familiarity_matched_Isaac,
+  df          = df_matched_Isaac,
+  var_x       = "center_proximity",
+  var_group   = "Familiarity",
+  level_list  = c(0, 1),
+  colors      = c("gray40", center_proximity_color),
+  group_is_categorical = TRUE
+)
+
+
+## Contrast insets: a square inset gives the posterior mean and 95% HDI of the
+## familiar - unfamiliar difference in fixation probability across that predictor's
+## range. The ribbons of the main panel show the uncertainty of each condition, the
+## inset that of the difference itself.
+figure_4g_I <- add_contrast_inset(figure_4g_I, fit_familiarity_matched_Isaac, "meaning")
+figure_4h_I <- add_contrast_inset(figure_4h_I, fit_familiarity_matched_Isaac, "salience")
+figure_4i_I <- add_contrast_inset(figure_4i_I, fit_familiarity_matched_Isaac, "center_proximity")
+
+## The values the Results quote from the meaning inset: the difference at -2 and +2 SD.
+print_familiarity_contrast(fit_familiarity_matched_Isaac, "meaning", at = -2,
+                           monkey_name = "Monkey I")
+print_familiarity_contrast(fit_familiarity_matched_Isaac, "meaning", at = 2,
+                           monkey_name = "Monkey I")
+
+figure_4ghi <- (figure_4g_I | figure_4h_I | figure_4i_I) +
+  plot_layout(widths = c(1, 1, 1)) +
+  plot_annotation(tag_levels = 'A') &
+  theme(plot.tag = element_text(size = 9))
+
+
+```
+
+## Figure 4
+
+```{r Figure 4}
+
+
+figure_4_bc <- (figure_4b_V / figure_4c_I) +
+  plot_layout(heights = c(1, 1)) +
+  plot_annotation(tag_levels = 'A') &
+  theme(plot.tag = element_text(size = 9))
+
+save_plots(
+  plot = figure_4_bc,
+  base_filename = "figure_4_bc",
+  width = 80,
+  height = 80
+)
+
+figure_4_defghi <- (figure_4def / figure_4ghi) +
+  plot_layout(heights = c(1, 1)) +
+  plot_annotation(tag_levels = 'A') &
+  theme(plot.tag = element_text(size = 9))
+
+
+save_plots(
+  plot = figure_4_defghi,
+  base_filename = "figure_4_defghi",
+  width = 180,
+  height = 120
+)
+
+knitr::include_graphics(file.path(figures_dir, c("figure_4_bc.png", "figure_4_defghi.png")),
+                        dpi = dpi_value)
+
+```
+
+## Familiarity-split incremental R2
+
+```{r Familiarity-split delta R2}
+
+# Drop in Bayesian R2 when meaning (or salience) is removed, computed
+# separately within unfamiliar and familiar scenes, on the primary matched
+# set. Cached as delta_bayes_R2_familiarity_split_matched_<key>.rds; if that
+# file is absent, the table is recomputed from the reduced models, which are
+# refitted only if their own .rds files are missing too.
+
+form_fam_no_meaning  <- bf(Fixated ~ salience * center_proximity * Familiarity + (1|Scene))
+form_fam_no_salience <- bf(Fixated ~ meaning  * center_proximity * Familiarity + (1|Scene))
+
+fam_split_Vennie <- delta_r2_familiarity_split(
+  full_fit         = fit_familiarity_matched_Vennie,
+  df               = df_matched_Vennie,
+  out_dir          = R_output_Vennie,
+  seed_n           = seed_n,
+  form_no_meaning  = form_fam_no_meaning,
+  form_no_salience = form_fam_no_salience,
+  tag              = paste0("_matched_", primary_key)
+)
+
+fam_split_Isaac <- delta_r2_familiarity_split(
+  full_fit         = fit_familiarity_matched_Isaac,
+  df               = df_matched_Isaac,
+  out_dir          = R_output_Isaac,
+  seed_n           = seed_n,
+  form_no_meaning  = form_fam_no_meaning,
+  form_no_salience = form_fam_no_salience,
+  tag              = paste0("_matched_", primary_key)
+)
+
+print(fam_split_Vennie)
+print(fam_split_Isaac)
+
+```
+
+# Engagement model
+
+## Monkey V
+
+```{r Engagement model - Vennie}
+
+# Bayesian GLMM analysis
+model_file <- file.path(R_output_Vennie, "engagement_model.rds")
+# Load existing model or fit a new one
+fit_engagement_GLMM_Vennie <- load_or_fit_brms(
+  model_file,
+  quote(brm(
+    formula = Fixated ~ meaning * salience * center_proximity * Engagement + (1|Scene),
+    data    = df_GLMM_Vennie,
+    family  = bernoulli(link = "logit"),
+    iter    = 6000,
+    warmup  = 2000,
+    chains  = 4,
+    control = list(adapt_delta = 0.95),
+    seed = seed_n
+  ))
+)
+
+```
+
+### Figure 5a
+
+```{r Figure 5a - Vennie}
+
+figure_5a_V <- plot_engagement_duration(Vennie_fixation_data, 
+                                        y_break = c(0, 10, 20))$plot
+
+# Scene exclusions and engagement statistics of the retained scenes
+get_engagement_stats(Vennie_fixation_data, monkey_name = "Monkey V")
+
+```
+
+### Figure 5c
+
+```{r Figure 5c - Vennie}
+
+# Names of all fixed-effect coefficients in the model
+all_terms <- tidybayes::get_variables(fit_engagement_GLMM_Vennie) %>%
+  stringr::str_subset("^b_") %>%
+  stringr::str_remove("^b_")
+# Keep the Engagement main effect and only the two-way interactions that include Engagement
+params_to_keep <- all_terms[
+  str_detect(all_terms, "(^|:)Engagement($|:)") &
+    str_count(all_terms, ":") <= 1
+]
+
+# Model results
+figure_5c_V <- create_coefficient_plot(
+  fit = fit_engagement_GLMM_Vennie,
+  params_to_plot = params_to_keep,
+  x_breaks = c(-0.3, 0, 0.3),
+  x_limits = c(-0.35, 0.4)
+)
+
+```
+
+### Figure 5e
+
+```{r Figure 5e - Vennie}
+
+## Interactions
+# Meaning × Engagement  
+figure_5e_V <- plot_GLMM_interaction(
+  fit         = fit_engagement_GLMM_Vennie,
+  df          = df_GLMM_Vennie,
+  var_x       = "meaning",
+  var_group   = "Engagement",
+  level_list  = c(-2, 0, +2),
+  colors      = meaning_cols
+)
+
+```
+
+
+## Monkey I
+
+```{r Engagement model - Isaac}
+
+# Bayesian GLMM analysis
+model_file <- file.path(R_output_Isaac, "engagement_model.rds")
+# Load existing model or fit a new one
+fit_engagement_GLMM_Isaac <- load_or_fit_brms(
+  model_file,
+  quote(brm(
+    formula = Fixated ~ meaning * salience * center_proximity * Engagement + (1|Scene),
+    data    = df_GLMM_Isaac,
+    family  = bernoulli(link = "logit"),
+    iter    = 6000,
+    warmup  = 2000,
+    chains  = 4,
+    control = list(adapt_delta = 0.95),
+    seed = seed_n
+  ))
+)
+
+
+```
+
+
+### Figure 5b
+
+```{r Figure 5b - Isaac}
+
+figure_5b_I <- plot_engagement_duration(Isaac_fixation_data, 
+                                        y_break = c(0, 5, 10, 15))$plot
+
+# Scene exclusions and engagement statistics of the retained scenes
+get_engagement_stats(Isaac_fixation_data,  monkey_name = "Monkey I")
+
+```
+
+### Figure 5d
+
+```{r Figure 5d - Isaac}
+
+# Names of all fixed-effect coefficients in the model
+all_terms <- tidybayes::get_variables(fit_engagement_GLMM_Isaac) %>%
+  stringr::str_subset("^b_") %>%
+  stringr::str_remove("^b_")
+# Keep the Engagement main effect and only the two-way interactions that include Engagement
+params_to_keep <- all_terms[
+  str_detect(all_terms, "(^|:)Engagement($|:)") &
+    str_count(all_terms, ":") <= 1
+]
+
+# Model results
+figure_5d_I <- create_coefficient_plot(
+  fit = fit_engagement_GLMM_Isaac,
+  params_to_plot = params_to_keep,
+  x_breaks = c(-0.3, 0, 0.3),
+  x_limits = c(-0.35, 0.4)
+)
+
+```
+
+### Figure 5f
+
+```{r Figure 5f - Isaac}
+
+## Interactions
+# Meaning × Engagement  
+figure_5f_I <- plot_GLMM_interaction(
+  fit         = fit_engagement_GLMM_Isaac,
+  df          = df_GLMM_Isaac,
+  var_x       = "meaning",
+  var_group   = "Engagement",
+  level_list  = c(-2, 0, +2),
+  colors      = meaning_cols 
+)
+
+```
+
+## Figure 5
+
+```{r Figure 5}
+
+top <- (figure_5a_V / figure_5b_I) | (figure_5c_V / figure_5d_I) +
+  plot_layout(widths = c(1, 2))   
+
+bottom <- (figure_5e_V | figure_5f_I) +
+  plot_layout(widths = c(1, 1))   
+
+figure_5 <- (top / bottom) +
+  plot_layout(heights = c(1.1, 0.90)) +
+  plot_annotation(tag_levels = "A") &
+  theme(plot.tag = element_text(size = 9))
+
+
+save_plots(
+  plot = figure_5,
+  base_filename = "figure_5",
+  width = 130,
+  height = 150
+)
+
+knitr::include_graphics(file.path(figures_dir, "figure_5.png"), dpi = dpi_value)
+
+```
+
+
+# Supplementary figures and tables
+
+## Figure S1
+
+```{r Figure S1}
+
+# The same fixation data as the rest of the notebook (first fixation after scene
+# onset dropped), which gives the excluded scenes reported in the Methods.
+
+figure_S1_V <- plot_scene_filter_diagnostics(Vennie_fixation_data,
+                                             min_fixations = 10,
+                                             min_engaged_ms = 2000)$plot
+figure_S1_I <- plot_scene_filter_diagnostics(Isaac_fixation_data,
+                                             min_fixations = 10,
+                                             min_engaged_ms = 2000)$plot
+
+
+figure_S1 <- (figure_S1_V / figure_S1_I) +
+  plot_layout(widths = c(1, 1)) +
+  plot_annotation(tag_levels = 'A') &
+  theme(plot.tag = element_text(size = 9))
+
+save_plots(
+  plot = figure_S1,
+  base_filename = "figure_S1",  
+  width = 140,
+  height = 100
+)
+
+## Reported in the Methods: which inclusion criterion the excluded scenes
+## failed, and their fixations per scene and mean fixation duration compared
+## with the retained scenes.
+get_exclusion_stats(Vennie_fixation_data, monkey_name = "Monkey V")
+get_exclusion_stats(Isaac_fixation_data,  monkey_name = "Monkey I")
+
+knitr::include_graphics(file.path(figures_dir, "figure_S1.png"), dpi = dpi_value)
+
+```
+
+
+## Figure S2
+
+```{r Figure S2}
+
+# Tidy VIF output (generalized VIF, GVIF, for factor terms)
+tidy_vif <- function(model) {
+  v <- car::vif(model)
+  
+  if (is.matrix(v)) {
+    tibble(
+      term      = rownames(v),
+      GVIF      = v[, "GVIF"],
+      Df        = v[, "Df"],
+      VIF_equiv = v[, "GVIF"]^(1 / (2 * v[, "Df"]))  # comparable to sqrt(VIF)
+    )
+  } else {
+    tibble(term = names(v), VIF = as.numeric(v))
+  }
+}
+
+# Main-effects VIF per monkey
+vif_main_effects <- function(df, fam_levels = c(0,1), fam_labels = c("Unfamiliar","Familiar")) {
+  
+  df2 <- df %>%
+    mutate(
+      Familiarity = factor(Familiarity, levels = fam_levels, labels = fam_labels),
+      meaning = as.numeric(meaning),
+      salience = as.numeric(salience),
+      center_proximity = as.numeric(center_proximity),
+      Engagement = as.numeric(Engagement),
+      Fixated = as.integer(Fixated)
+    )
+  
+  m <- glm(
+    Fixated ~ meaning + salience + center_proximity + Engagement + Familiarity,
+    data = df2,
+    family = binomial()
+  )
+  
+  tidy_vif(m)
+}
+
+vif_Vennie <- vif_main_effects(df_GLMM_Vennie) %>% mutate(Monkey = "Monkey V")
+vif_Isaac  <- vif_main_effects(df_GLMM_Isaac)  %>% mutate(Monkey = "Monkey I")
+
+vif_all <- bind_rows(vif_Vennie, vif_Isaac) %>% relocate(Monkey)
+vif_all
+
+
+
+
+# Figure
+lvl_key <- c("engagement", "familiarity", "center_proximity", "salience", "meaning")
+
+vif_all_plot <- vif_all %>%
+  mutate(
+    term_key = tolower(as.character(term)),
+    term_key = factor(term_key, levels = lvl_key),
+    # Monkey V above Monkey I, the order of panels B and C and of every other figure.
+    Monkey   = factor(Monkey, levels = c("Monkey V", "Monkey I"))
+  )
+
+fig_VIF <- ggplot(vif_all_plot, aes(x = term_key, y = VIF, fill = term_key)) +
+  geom_col(width = 0.75, color = "white", linewidth = 0.3, show.legend = FALSE) +
+  coord_flip() +
+  facet_wrap(~ Monkey, ncol = 1) +
+  geom_hline(yintercept = 5, linetype = "dashed", color = "firebrick") +
+  labs(x = NULL, y = "Variance inflation factor (VIF)") +
+  scale_y_continuous(
+    breaks = scales::pretty_breaks(n = 5),
+    labels = function(x) sprintf("%.2f", x)
+  ) +
+  # Fix the order of the discrete axis and set the display labels
+  scale_x_discrete(
+    limits = lvl_key,
+    labels = c(
+      familiarity       = "Familiarity",
+      engagement        = "Engagement",
+      center_proximity  = "Center proximity",
+      salience          = "Salience",
+      meaning           = "Meaning"
+    )
+  ) +
+  theme_custom() +
+  theme(
+    panel.background   = element_rect(fill = "white", color = NA),
+    strip.background   = element_rect(fill = "white", color = "black", linewidth = 0.4),
+    strip.text         = element_text(face = "plain"),
+    panel.grid.major.y = element_blank()
+  )
+
+
+
+# Pairwise correlations between the predictors (Figure S2B and C)
+make_corr_heatmap <- function(df, monkey_label,
+                              fam_as = c("binary01", "factor")) {
+  fam_as <- match.arg(fam_as)
+
+  pretty_labs <- c(
+    meaning          = "Meaning",
+    salience         = "Salience",
+    center_proximity = "Center proximity",
+    Familiarity      = "Familiarity",
+    Engagement       = "Engagement"
+  )
+
+  df2 <- df %>%
+    dplyr::transmute(
+      meaning          = as.numeric(meaning),
+      salience         = as.numeric(salience),
+      center_proximity = as.numeric(center_proximity),
+      Engagement       = as.numeric(Engagement),
+      Familiarity      = if (fam_as == "binary01") {
+        as.numeric(as.character(Familiarity))
+      } else {
+        as.numeric(factor(Familiarity)) - 1
+      }
+    )
+
+  # ------------------------------------------------------------------
+  # Correlations + stats (pairwise complete cases per variable pair)
+  # ------------------------------------------------------------------
+  C <- cor(df2, use = "pairwise.complete.obs")
+
+  # Build a tidy table with r, N (pairwise), t, df, p
+  vars <- colnames(df2)
+  combs <- t(combn(vars, 2))
+
+  corr_stats <- purrr::map_dfr(seq_len(nrow(combs)), function(i) {
+    v1 <- combs[i, 1]; v2 <- combs[i, 2]
+    x <- df2[[v1]]; y <- df2[[v2]]
+    ok <- stats::complete.cases(x, y)
+    n  <- sum(ok)
+
+    # cor.test() gives r and its p-value
+    ct <- stats::cor.test(x[ok], y[ok], method = "pearson")
+
+    tibble::tibble(
+      Var1 = v1,
+      Var2 = v2,
+      n    = n,
+      r    = unname(ct$estimate),
+      t    = unname(ct$statistic),
+      df   = unname(ct$parameter),
+      p    = unname(ct$p.value)
+    )
+  }) %>%
+    dplyr::mutate(
+      Var1_lab = factor(Var1, levels = rev(names(pretty_labs)), labels = rev(unname(pretty_labs))),
+      Var2_lab = factor(Var2, levels = rev(names(pretty_labs)), labels = rev(unname(pretty_labs)))
+    ) %>%
+    dplyr::arrange(p)
+
+  # ---- Printed output ----
+  cat("\n==============================\n")
+  cat("Correlation statistics: ", monkey_label, "\n", sep = "")
+  cat("Pairwise-complete Pearson correlations.\n")
+  cat("==============================\n")
+  print(round(C, 3))
+
+  cat("\nAll pairwise correlations, ordered by p-value:\n")
+  print(
+    corr_stats %>%
+      dplyr::select(Var1_lab, Var2_lab, n, r, t, df, p) %>%
+      dplyr::mutate(
+        p = format.pval(p, digits = 3, eps = 1e-4),
+        r = round(r, 3),
+        t = round(t, 3)
+      ),
+    n = Inf
+  )
+
+  # ------------------------------------------------------------------
+  # Heatmap data
+  # ------------------------------------------------------------------
+  corr_long <- as.data.frame(C) %>%
+    tibble::rownames_to_column("Var1") %>%
+    tidyr::pivot_longer(-Var1, names_to = "Var2", values_to = "r") %>%
+    dplyr::mutate(
+      Var1 = factor(Var1, levels = rev(names(pretty_labs)), labels = rev(unname(pretty_labs))),
+      Var2 = factor(Var2, levels = rev(names(pretty_labs)), labels = rev(unname(pretty_labs)))
+    )
+
+  ggplot2::ggplot(corr_long, ggplot2::aes(Var1, Var2, fill = r)) +
+    ggplot2::geom_tile(color = "white", linewidth = 0.4) +
+    # A value that rounds to zero is written 0.00, without a minus sign
+    ggplot2::geom_text(ggplot2::aes(label = sub("^-0\\.00$", "0.00", sprintf("%.2f", r))), size = 1.8) +
+    ggplot2::scale_fill_gradient2(
+      low = "#2b8cbe", mid = "white", high = "#e34a33",
+      midpoint = 0, limits = c(-1, 1)
+    ) +
+    # The x labels are wider than the tiles: the one-word labels are slanted, and
+    # "Center proximity" stays level on two lines, drawn below the axis
+    ggplot2::scale_x_discrete(labels = function(x) ifelse(x == "Center proximity", "", x)) +
+    ggplot2::annotate("text", x = "Center proximity", y = -Inf, label = "Center\nproximity",
+                      vjust = 1.35, size = 6 / ggplot2::.pt, lineheight = 0.9,
+                      family = "Arial", color = "grey30") +
+    ggplot2::coord_cartesian(clip = "off") +
+    ggplot2::labs(x = NULL, y = NULL, fill = "r") +
+    theme_custom() +
+    ggplot2::theme(axis.text.x = ggplot2::element_text(size = 6, angle = -15, hjust = 0.5, vjust = 1))
+}
+
+fig_corr_V <- make_corr_heatmap(df_GLMM_Vennie, "Monkey V")
+fig_corr_I <- make_corr_heatmap(df_GLMM_Isaac,  "Monkey I")
+
+
+
+#########################
+# Figure
+
+
+figure_S2 <- (fig_VIF + (fig_corr_V / fig_corr_I)) +   # B = Monkey V, C = Monkey I
+  plot_layout(widths = c(1, 1.4)) +
+  plot_annotation(tag_levels = 'A') &
+  theme(plot.tag = element_text(size = 9))
+
+save_plots(
+  plot = figure_S2,
+  base_filename = "figure_S2",  
+  width = 150,
+  height = 100
+)
+
+knitr::include_graphics(file.path(figures_dir, "figure_S2.png"), dpi = dpi_value)
+
+```
+
+## Figure S3
+
+```{r Figure S3 - control sampling sensitivity}
+
+## Non-fixated locations are drawn at least 3 degrees from every fixation in the
+## scene, which is also the diameter of the window the predictors are averaged
+## over. Those two uses of the same number are tied: at that separation a
+## non-fixated location's window stops overlapping any fixation's window.
+## ../1_create_GLMM_data/sampling_sensitivity/create_GLMM_data_sensitivity.py
+## rebuilds the modeling data with the scale reduced to 2 and to 1 degree in both places,
+## preserving that property, and the Fixation model is refitted on it here.
+
+sensitivity_scales <- list(list(label = "2 deg", key = "2dva"),
+                           list(label = "1 deg", key = "1dva"))
+
+sensitivity_stats <- bind_rows(lapply(
+  list(list(name = "Monkey V", dir = data_dir_Vennie, out = R_output_Vennie,
+            full = fit_fixation_GLMM_Vennie),
+       list(name = "Monkey I", dir = data_dir_Isaac,  out = R_output_Isaac,
+            full = fit_fixation_GLMM_Isaac)),
+  function(s) {
+
+    arms <- lapply(sensitivity_scales, function(sc) {
+
+      data_file <- file.path(s$dir, sprintf("GLMM_data_%s.csv", sc$key))
+      if (!file.exists(data_file)) {
+        stop("Data file not found: ", data_file,
+             "\nRun ../1_create_GLMM_data/sampling_sensitivity/",
+             "create_GLMM_data_sensitivity.py first.")
+      }
+      df_scale <- read.csv(data_file)
+
+      fit_scale <- load_or_fit_brms(
+        file.path(s$out, "sampling_sensitivity",
+                  sprintf("fixation_model_%s.rds", sc$key)),
+        quote(brm(
+          formula = Fixated ~ meaning * salience * center_proximity + (1|Scene),
+          data    = df_scale,
+          family  = bernoulli(link = "logit"),
+          iter    = 6000,
+          warmup  = 2000,
+          chains  = 4,
+          control = list(adapt_delta = 0.95),
+          seed = seed_n
+        ))
+      )
+
+      # A cached fit must never be paired with data it was not estimated on.
+      stopifnot(nrow(fit_scale$data) == nrow(df_scale),
+                isTRUE(all.equal(sort(fit_scale$data$meaning),
+                                 sort(df_scale$meaning), tolerance = 1e-8)))
+
+      list(label = sc$label, key = sc$key, fit = fit_scale, data = df_scale)
+    })
+
+    get_sampling_sensitivity_stats(s$full, arms, monkey_name = s$name)
+  }))
+
+figure_S3 <- plot_sampling_sensitivity(sensitivity_stats)
+
+save_plots(
+  plot = figure_S3,
+  base_filename = "figure_S3",
+  width = 140,
+  height = 65
+)
+
+knitr::include_graphics(file.path(figures_dir, "figure_S3.png"), dpi = dpi_value)
+
+
+```
+
+## Figure S5
+
+```{r Figure S5 - temporal model}
+
+## The Temporal model extends the Fixation model with the order of each fixation in
+## the trial (fixations 1-3, 4-6, 7-10 and 11+, with 1-3 as the reference level), as
+## the Familiarity and Engagement models extend it with theirs. One model is fitted
+## per animal, across all fixation orders (helper_fun/modeling/temporal_model.R).
+##
+## Each animal's fit is cached under R_output/temporal_model/, so running the
+## notebook loads it; from a clean checkout it takes about ten minutes.
+
+temporal_stats <- bind_rows(lapply(
+  list(list(name = "Monkey V", df = df_GLMM_Vennie, out = R_output_Vennie),
+       list(name = "Monkey I", df = df_GLMM_Isaac,  out = R_output_Isaac)),
+  function(s) get_temporal_model_stats(s$df,
+                                       out_dir = file.path(s$out, "temporal_model"),
+                                       monkey_name = s$name, seed_n = seed_n)))
+
+# Both animals in one table, saved under recordings/pooled/.
+write.csv(temporal_stats,
+          file.path(project_dir, "data", "recordings", "pooled", "secondary_data",
+                    "temporal_model_stats.csv"),
+          row.names = FALSE)
+
+figure_S5 <- plot_temporal_model(temporal_stats)
+
+save_plots(
+  plot = figure_S5,
+  base_filename = "figure_S5",
+  width = 140,
+  height = 68
+)
+
+knitr::include_graphics(file.path(figures_dir, "figure_S5.png"), dpi = dpi_value)
+
+
+```
+
+## Figure S6
+
+```{r Figure S6 - held-out prediction}
+
+## The Fixation model is evaluated on data it has not seen:
+## five-fold cross-validation over scenes, in which each location is predicted by
+## a model fitted without its scene. Because each scene was shown once per block,
+## a held-out scene is also a held-out trial.
+##
+## The fold fits are cached under R_output/cross_validation/, so running the notebook
+## loads them rather than refitting; from a clean checkout they take a few minutes each.
+
+heldout <- lapply(
+  list(list(name = "Monkey V", out = R_output_Vennie,
+            data = df_GLMM_Vennie, fit = fit_fixation_GLMM_Vennie),
+       list(name = "Monkey I", out = R_output_Isaac,
+            data = df_GLMM_Isaac, fit = fit_fixation_GLMM_Isaac)),
+  function(s) {
+    run_heldout_prediction(
+      df = s$data,
+      fit_full = s$fit,
+      monkey_name = s$name,
+      out_dir = file.path(s$out, "cross_validation"),
+      seed_n = seed_n
+    )
+  })
+
+heldout_metrics_all <- bind_rows(lapply(heldout, `[[`, "metrics"))
+heldout_by_fold <- bind_rows(lapply(heldout, `[[`, "by_fold"))
+heldout_predictions <- bind_rows(lapply(heldout, `[[`, "predictions"))
+
+print(as.data.frame(heldout_metrics_all %>%
+                      mutate(across(where(is.numeric), ~ round(.x, 3)))))
+
+figure_S6 <- plot_heldout_prediction(heldout_predictions, heldout_metrics_all,
+                                      heldout_by_fold)
+
+save_plots(
+  plot = figure_S6,
+  base_filename = "figure_S6",
+  width = 180,
+  height = 62
+)
+
+knitr::include_graphics(file.path(figures_dir, "figure_S6.png"), dpi = dpi_value)
+
+
+```
+
+## Density-map reliability (block 1 vs block 2)
+
+```{r Density map R2 - block1 vs block2}
+
+### 1st block
+## Define directories
+monkey    <- "Vennie"
+session   <- "093025_block1"
+data_dir_Vennie_b1 <- file.path(project_dir, "data", "recordings", monkey, session, "secondary_data")
+
+monkey    <- "Isaac"
+session   <- "100225_block1"
+data_dir_Isaac_b1 <- file.path(project_dir, "data", "recordings", monkey, session, "secondary_data")
+
+## Load the GLMM data
+# Vennie
+data_file_Vennie_b1  <- file.path(data_dir_Vennie_b1, "GLMM_data.csv")
+if (!file.exists(data_file_Vennie_b1)) stop("Data file not found: ", data_file_Vennie_b1)
+df_GLMM_Vennie_b1 <- read.csv(data_file_Vennie_b1)
+
+# Isaac
+data_file_Isaac_b1  <- file.path(data_dir_Isaac_b1, "GLMM_data.csv")
+if (!file.exists(data_file_Isaac_b1)) stop("Data file not found: ", data_file_Isaac_b1)
+df_GLMM_Isaac_b1 <- read.csv(data_file_Isaac_b1)
+
+
+### 2nd block
+## Define directories
+monkey    <- "Vennie"
+session   <- "093025_block2"
+data_dir_Vennie_b2 <- file.path(project_dir, "data", "recordings", monkey, session, "secondary_data")
+
+monkey    <- "Isaac"
+session   <- "100225_block2"
+data_dir_Isaac_b2 <- file.path(project_dir, "data", "recordings", monkey, session, "secondary_data")
+
+## Load the GLMM data
+# Vennie
+data_file_Vennie_b2  <- file.path(data_dir_Vennie_b2, "GLMM_data.csv")
+if (!file.exists(data_file_Vennie_b2)) stop("Data file not found: ", data_file_Vennie_b2)
+df_GLMM_Vennie_b2 <- read.csv(data_file_Vennie_b2)
+
+# Isaac
+data_file_Isaac_b2  <- file.path(data_dir_Isaac_b2, "GLMM_data.csv")
+if (!file.exists(data_file_Isaac_b2)) stop("Data file not found: ", data_file_Isaac_b2)
+df_GLMM_Isaac_b2 <- read.csv(data_file_Isaac_b2)
+
+
+
+
+# Image size
+img_width  <- 1440
+img_height <- 1080
+
+# Density-map settings based on visual angle
+bin_size <- 40            # px per bin (~1 deg/bin)
+window_px <- 115          # target smoothing FWHM ~= 3 deg
+sigma_px <- window_px / 2.355  # convert FWHM to Gaussian sigma
+
+normalize_map <- TRUE
+use_fixated_only <- TRUE
+
+# ---------------------------------------------------------
+# Helper functions
+# ---------------------------------------------------------
+
+gaussian_kernel_1d <- function(sigma_px, bin_size, radius_sd = 3) {
+  sigma_bins <- sigma_px / bin_size
+  radius <- ceiling(radius_sd * sigma_bins)
+  x <- -radius:radius
+  k <- exp(-(x^2) / (2 * sigma_bins^2))
+  k / sum(k)
+}
+
+# Convolution of a vector with a symmetric kernel, keeping every position.
+# stats::filter() returns NA at the ends, where the kernel reaches outside the
+# vector; here those positions keep the part of the kernel that did fall inside,
+# and make_density_map() divides by that weight so they are not under-counted.
+conv_1d_truncated <- function(v, kernel_1d) {
+  n <- length(v)
+  radius <- (length(kernel_1d) - 1) %/% 2
+  out <- numeric(n)
+  for (d in -radius:radius) {
+    w <- kernel_1d[d + radius + 1]
+    if (w == 0) next
+    idx <- seq_len(n) + d
+    inside <- idx >= 1 & idx <= n
+    out[inside] <- out[inside] + w * v[idx[inside]]
+  }
+  out
+}
+
+smooth_2d_separable <- function(mat, kernel_1d) {
+  nr <- nrow(mat)
+  nc <- ncol(mat)
+  
+  # smooth rows, then columns
+  tmp <- t(apply(mat, 1, conv_1d_truncated, kernel_1d = kernel_1d))
+  out <- apply(tmp, 2, conv_1d_truncated, kernel_1d = kernel_1d)
+  
+  out <- matrix(out, nrow = nr, ncol = nc)
+  out
+}
+
+make_density_map <- function(df,
+                             img_width = 1440,
+                             img_height = 1080,
+                             bin_size = 20,
+                             sigma_px = 49,
+                             normalize_map = TRUE,
+                             use_fixated_only = TRUE) {
+  
+  dat <- df
+  
+  if (use_fixated_only && "Fixated" %in% names(dat)) {
+    dat <- subset(dat, Fixated == 1)
+  }
+  
+  # Fixation coordinates are image-local and 0-based (the stage-1 pipeline uses
+  # them directly as array indices), so the valid range is 0 to img_width - 1.
+  dat <- subset(dat,
+                x >= 0 & x <= img_width - 1 &
+                  y >= 0 & y <= img_height - 1)
+  
+  nx <- ceiling(img_width / bin_size)
+  ny <- ceiling(img_height / bin_size)
+  
+  xbin <- pmin(nx, pmax(1, ceiling(dat$x / bin_size)))
+  ybin <- pmin(ny, pmax(1, ceiling(dat$y / bin_size)))
+  
+  mat <- matrix(0, nrow = ny, ncol = nx)
+  
+  for (i in seq_along(xbin)) {
+    mat[ybin[i], xbin[i]] <- mat[ybin[i], xbin[i]] + 1
+  }
+  
+  k <- gaussian_kernel_1d(sigma_px = sigma_px, bin_size = bin_size)
+  mat_smooth <- smooth_2d_separable(mat, k)
+  
+  # Near the border the kernel reaches outside the map, so a bin there collects
+  # less than the full kernel weight. Dividing by the weight that stayed inside
+  # (the same smoothing applied to a map of ones) removes that attenuation.
+  mat_smooth <- mat_smooth / smooth_2d_separable(matrix(1, nrow = ny, ncol = nx), k)
+  
+  if (normalize_map) {
+    s <- sum(mat_smooth)
+    if (s > 0) mat_smooth <- mat_smooth / s
+  }
+  
+  mat_smooth
+}
+
+map_correlation <- function(map1, map2, method = "pearson") {
+  v1 <- as.vector(map1)
+  v2 <- as.vector(map2)
+  
+  keep <- is.finite(v1) & is.finite(v2)
+  r <- suppressWarnings(cor(v1[keep], v2[keep], method = method))
+  r2 <- r^2
+  
+  data.frame(
+    r = r,
+    R2 = r2
+  )
+}
+
+run_density_map_analysis <- function(subject_name,
+                                     b1,
+                                     b2,
+                                     output_root,
+                                     img_width = 1440,
+                                     img_height = 1080,
+                                     bin_size = 20,
+                                     window_px = 115,
+                                     normalize_map = TRUE,
+                                     use_fixated_only = TRUE) {
+  
+  sigma_px <- window_px / 2.355
+  
+  message("\n====================================")
+  message("Running density-map analysis for: ", subject_name)
+  message("====================================")
+  message("bin_size = ", bin_size, " px")
+  message("target FWHM = ", window_px, " px (~3 deg)")
+  message("sigma_px = ", round(sigma_px, 3), " px")
+  
+  # Written under block 2 rather than block 1, because this is the
+  # first-vs-repeat comparison.
+  output_dir <- file.path(output_root, "repeat_viewing_corr")
+  if (!dir.exists(output_dir)) dir.create(output_dir, recursive = TRUE)
+
+  # keep shared scenes only
+  shared_scenes <- intersect(unique(b1$Scene), unique(b2$Scene))
+  b1 <- subset(b1, Scene %in% shared_scenes)
+  b2 <- subset(b2, Scene %in% shared_scenes)
+  
+  write.csv(
+    data.frame(Scene = shared_scenes),
+    file.path(output_dir, "scenes_in_both_blocks.csv"),
+    row.names = FALSE
+  )
+  
+  # -------------------------------------------------------
+  # Scene-wise density maps of the repeated images
+  # -------------------------------------------------------
+  
+  scene_results <- lapply(shared_scenes, function(sc) {
+    d1 <- subset(b1, Scene == sc)
+    d2 <- subset(b2, Scene == sc)
+    
+    m1 <- make_density_map(
+      d1,
+      img_width = img_width,
+      img_height = img_height,
+      bin_size = bin_size,
+      sigma_px = sigma_px,
+      normalize_map = normalize_map,
+      use_fixated_only = use_fixated_only
+    )
+    
+    m2 <- make_density_map(
+      d2,
+      img_width = img_width,
+      img_height = img_height,
+      bin_size = bin_size,
+      sigma_px = sigma_px,
+      normalize_map = normalize_map,
+      use_fixated_only = use_fixated_only
+    )
+    
+    corr_df <- map_correlation(m1, m2)
+    
+    data.frame(
+      Subject = subject_name,
+      Scene = sc,
+      r = corr_df$r,
+      R2 = corr_df$R2
+    )
+  })
+  
+  scene_results <- do.call(rbind, scene_results)
+  
+  summary_scene <- data.frame(
+    Subject = subject_name,
+    mean_r = mean(scene_results$r, na.rm = TRUE),
+    median_r = median(scene_results$r, na.rm = TRUE),
+    mean_R2 = mean(scene_results$R2, na.rm = TRUE),
+    median_R2 = median(scene_results$R2, na.rm = TRUE)
+  )
+  
+  write.csv(
+    scene_results,
+    file.path(output_dir, "scenewise_first_vs_repeat_correlation.csv"),
+    row.names = FALSE
+  )
+  
+  
+  cat("\n==============================\n")
+  cat("Fixation density map correlation results\n")
+  cat("==============================\n\n")
+  cat("Subject:", subject_name, "\n")
+  cat("bin_size =", bin_size, "px\n")
+  cat("target FWHM =", window_px, "px (~3 deg)\n")
+  cat("sigma_px =", round(sigma_px, 3), "px\n\n")
+  
+  cat("\nScene-wise repeated-image summary:\n")
+  print(summary_scene)
+  
+  # relative to the capsule, so the report does not carry a local path
+  cat("\nSaved outputs to:\n", sub(project_dir, "<capsule>", output_dir, fixed = TRUE), "\n")
+  
+  invisible(list(
+    scene_results = scene_results,
+    summary_scene = summary_scene
+  ))
+}
+
+# ---------------------------------------------------------
+# Run for Vennie
+# ---------------------------------------------------------
+
+results_Vennie_maps <- run_density_map_analysis(
+  subject_name = "Vennie",
+  b1 = df_GLMM_Vennie_b1,
+  b2 = df_GLMM_Vennie_b2,
+  output_root = data_dir_Vennie_b2,
+  img_width = img_width,
+  img_height = img_height,
+  bin_size = bin_size,
+  window_px = window_px,
+  normalize_map = normalize_map,
+  use_fixated_only = use_fixated_only
+)
+
+# ---------------------------------------------------------
+# Run for Isaac
+# ---------------------------------------------------------
+
+results_Isaac_maps <- run_density_map_analysis(
+  subject_name = "Isaac",
+  b1 = df_GLMM_Isaac_b1,
+  b2 = df_GLMM_Isaac_b2,
+  output_root = data_dir_Isaac_b2,
+  img_width = img_width,
+  img_height = img_height,
+  bin_size = bin_size,
+  window_px = window_px,
+  normalize_map = normalize_map,
+  use_fixated_only = use_fixated_only
+)
+
+# ---------------------------------------------------------
+# Combined summary table
+# ---------------------------------------------------------
+
+summary_all_maps <- rbind(
+  results_Vennie_maps$summary_scene,
+  results_Isaac_maps$summary_scene
+)
+
+print(summary_all_maps)
+
+write.csv(
+  summary_all_maps,
+  # All-subjects summary: lives under recordings/pooled/, not under one animal.
+  file.path(project_dir, "data", "recordings", "pooled", "secondary_data",
+            "density_map_scenewise_summary_all_subjects_3deg.csv"),
+  row.names = FALSE
+)
+
+# Number of scenes analyzed in both blocks, per animal
+length(results_Vennie_maps$scene_results$Scene)
+length(results_Isaac_maps$scene_results$Scene)
+
+```
+
+## Model map vs. fixation density (against the repeat-viewing reference)
+
+```{r Model map vs fixation density}
+
+## The reference above is a correlation between two fixation density maps of the
+## same scene. For comparison, the Fixation model is expressed as a map: its fixed
+## effects are evaluated over the whole image of each scene, on the grid the density
+## maps use, and the predicted map is correlated with the observed density map by
+## the same procedure. ../1_create_GLMM_data/whole_image/create_predictor_grids.py
+## supplies the predictors on that grid and the standardization each subject's model
+## was fitted with. The scene random intercept, constant within a scene, is omitted.
+
+grid_file <- file.path(project_dir, "data", "images", "predictor_grids",
+                       "predictor_grids_3deg.csv")
+scaling_file <- file.path(project_dir, "data", "recordings", "pooled", "secondary_data",
+                          "predictor_scaling.csv")
+for (f in c(grid_file, scaling_file)) {
+  if (!file.exists(f)) {
+    stop("File not found: ", f,
+         "
+Run ../1_create_GLMM_data/whole_image/create_predictor_grids.py first.")
+  }
+}
+predictor_grids <- read.csv(grid_file)
+predictor_scaling <- read.csv(scaling_file)
+
+## Predicted fixation-probability map for one scene, with the predictors
+## standardized as in the animal's Fixation model.
+model_map <- function(grid, coefs, scaling, n_row, n_col) {
+  z <- lapply(c("meaning", "salience", "center_proximity"), function(p) {
+    s <- scaling[scaling$predictor == p, ]
+    (grid[[p]] - s$mean) / s$sd
+  })
+  names(z) <- c("meaning", "salience", "center_proximity")
+
+  eta <- coefs[["Intercept"]] +
+    coefs[["meaning"]] * z$meaning +
+    coefs[["salience"]] * z$salience +
+    coefs[["center_proximity"]] * z$center_proximity +
+    coefs[["meaning:salience"]] * z$meaning * z$salience +
+    coefs[["meaning:center_proximity"]] * z$meaning * z$center_proximity +
+    coefs[["salience:center_proximity"]] * z$salience * z$center_proximity +
+    coefs[["meaning:salience:center_proximity"]] * z$meaning * z$salience * z$center_proximity
+
+  m <- matrix(NA_real_, nrow = n_row, ncol = n_col)
+  m[cbind(grid$row, grid$col)] <- plogis(eta)
+  m
+}
+
+model_vs_density <- bind_rows(lapply(
+  list(list(name = "Vennie", label = "Monkey V", data = df_GLMM_Vennie,
+            fit = fit_fixation_GLMM_Vennie),
+       list(name = "Isaac", label = "Monkey I", data = df_GLMM_Isaac,
+            fit = fit_fixation_GLMM_Isaac)),
+  function(s) {
+
+    draws <- as_draws_matrix(s$fit)
+    b_cols <- grep("^b_", colnames(draws), value = TRUE)
+    coefs <- setNames(colMeans(draws[, b_cols]), sub("^b_", "", b_cols))
+    scaling <- predictor_scaling[predictor_scaling$monkey == s$label, ]
+
+    n_row <- ceiling(img_height / bin_size)
+    n_col <- ceiling(img_width / bin_size)
+
+    scenes <- sort(unique(s$data$Scene))
+    bind_rows(lapply(scenes, function(sc) {
+      grid <- predictor_grids[predictor_grids$scene == sc, ]
+      stopifnot(nrow(grid) == n_row * n_col)
+
+      pred <- model_map(grid, coefs, scaling, n_row, n_col)
+      obs <- make_density_map(
+        subset(s$data, Scene == sc),
+        img_width = img_width, img_height = img_height,
+        bin_size = bin_size, sigma_px = sigma_px,
+        normalize_map = normalize_map, use_fixated_only = use_fixated_only
+      )
+      corr_df <- map_correlation(pred, obs)
+      data.frame(Subject = s$label, Scene = sc, r = corr_df$r, R2 = corr_df$R2)
+    }))
+  }))
+
+## Model and reference side by side, both as map-to-map correlations.
+## The reference exists only for the scenes analyzed in both viewings, so the
+## percentage compares the model with it on those same scenes. The model's mean
+## over every analyzed scene is kept alongside it.
+repeated_scenes <- rbind(
+  data.frame(Subject = "Monkey V", Scene = results_Vennie_maps$scene_results$Scene),
+  data.frame(Subject = "Monkey I", Scene = results_Isaac_maps$scene_results$Scene)
+)
+
+reference_by_subject <- summary_all_maps %>%
+  mutate(Subject = dplyr::recode(Subject, Vennie = "Monkey V", Isaac = "Monkey I")) %>%
+  select(Subject, reference_mean_r = mean_r, reference_mean_R2 = mean_R2)
+
+model_vs_reference <- model_vs_density %>%
+  mutate(repeated = paste(Subject, Scene) %in%
+           paste(repeated_scenes$Subject, repeated_scenes$Scene)) %>%
+  group_by(Subject) %>%
+  summarise(n_scenes = n(),
+            model_mean_r = mean(r), model_median_r = median(r),
+            model_mean_R2 = mean(R2),
+            n_repeated = sum(repeated),
+            model_mean_r_repeated = mean(r[repeated]), .groups = "drop") %>%
+  left_join(reference_by_subject, by = "Subject") %>%
+  mutate(percent_of_reference = 100 * model_mean_r_repeated / reference_mean_r)
+
+## Every scene of the reference must be an analyzed scene of the same animal.
+stopifnot(sum(model_vs_reference$n_repeated) == nrow(repeated_scenes))
+
+print(as.data.frame(model_vs_reference))
+
+write.csv(
+  model_vs_reference,
+  file.path(project_dir, "data", "recordings", "pooled", "secondary_data",
+            "model_map_vs_density_3deg.csv"),
+  row.names = FALSE
+)
+
+
+```
+
+## Figure S4
+
+```{r Figure S4 - maps vs fixation density}
+
+## The model-free counterpart of the chunk above. Each scene's meaning and salience
+## maps are correlated with the observed fixation density map of its first viewing,
+## over the whole image, with no sampled locations and no model (as Henderson &
+## Hayes, 2017, did with human attention maps); the semipartial correlation (panel C)
+## keeps the part of each map it shares with neither the other map nor center proximity.
+## Density maps come from make_density_map() with the settings of the density-map
+## chunk and the predictors from predictor_grids_3deg.csv, as in the chunk above, so
+## all three comparisons of fixation density are on one scale. Panel A is the
+## repeat-viewing correlation of the density-map chunk. Every distribution is tested
+## against zero (one-sample Wilcoxon signed-rank), and meaning against salience with a
+## paired Wilcoxon signed-rank test over scenes (the brackets in panels B and C).
+
+repeat_by_monkey <- list("Monkey V" = results_Vennie_maps$scene_results,
+                         "Monkey I" = results_Isaac_maps$scene_results)
+
+map_vs_density <- lapply(
+  list("Monkey V" = df_GLMM_Vennie, "Monkey I" = df_GLMM_Isaac),
+  map_density_correlations,
+  predictor_grids = predictor_grids,
+  density_fun = function(d) make_density_map(
+    d, img_width = img_width, img_height = img_height,
+    bin_size = bin_size, sigma_px = sigma_px,
+    normalize_map = normalize_map, use_fixated_only = use_fixated_only
+  )
+)
+
+map_vs_density_stats <- bind_rows(lapply(names(map_vs_density), function(mk)
+  cbind(Monkey = mk, summarise_map_density(map_vs_density[[mk]],
+                                           repeat_r = repeat_by_monkey[[mk]]$r))))
+
+print(map_vs_density_stats)
+
+write.csv(
+  map_vs_density_stats,
+  file.path(project_dir, "data", "recordings", "pooled", "secondary_data",
+            "map_vs_density_3deg.csv"),
+  row.names = FALSE
+)
+
+figure_S4 <- plot_map_density(
+  map_corr = bind_rows(lapply(names(map_vs_density), function(mk)
+    cbind(Monkey = mk, map_vs_density[[mk]]))),
+  repeat_corr = bind_rows(lapply(names(repeat_by_monkey), function(mk)
+    cbind(Monkey = mk, repeat_by_monkey[[mk]]))),
+  map_stats = map_vs_density_stats
+)
+
+save_plots(
+  plot = figure_S4,
+  base_filename = "figure_S4",
+  width = 140,
+  height = 95
+)
+
+knitr::include_graphics(file.path(figures_dir, "figure_S4.png"), dpi = dpi_value)
+
+```
+
+## Figure S7
+
+```{r Figure S7 - scene examples}
+
+## The model-map chunk reports how closely the Fixation model's predicted map matches
+## the observed fixation density, as one correlation per scene averaged over
+## scenes. Figure S7 shows that comparison for individual scenes. Each row is one
+## scene: the scene with both animals' fixations, the meaning and salience maps at
+## native resolution (as in Figure 1B), and for each animal its fixation density
+## beside the map the model predicts, labeled with that scene's correlation from
+## that chunk. Both maps come from make_density_map() and model_map() with the
+## settings used there; helper_fun/plotting/scene_examples_plot.R draws the montage.
+##
+## The scenes were selected from those analyzed in both animals.
+## Unfamiliar scenes come first, as the manuscript orders the two sets throughout.
+
+s7_scenes <- c("novel_16", "novel_98", "novel_87", "novel_28",
+                "familiar_20", "familiar_52", "familiar_41", "familiar_56")
+s7_fix_colors <- c("Monkey V" = "#FFC20A", "Monkey I" = "#00FFFF")
+
+## The posterior mean fixed effects, as the model-map chunk applies them.
+posterior_mean_fixef <- function(fit) {
+  draws <- as_draws_matrix(fit)
+  b_cols <- grep("^b_", colnames(draws), value = TRUE)
+  setNames(colMeans(draws[, b_cols]), sub("^b_", "", b_cols))
+}
+s7_subjects <- list(
+  "Monkey V" = list(data = df_GLMM_Vennie,
+                    coefs = posterior_mean_fixef(fit_fixation_GLMM_Vennie)),
+  "Monkey I" = list(data = df_GLMM_Isaac,
+                    coefs = posterior_mean_fixef(fit_fixation_GLMM_Isaac))
+)
+
+s7_scene_dir <- file.path(project_dir, "data", "images", "scenes")
+s7_maps_dir <- file.path(project_dir, "data", "images", "maps")
+
+## The photographs and maps of the familiar scenes are not shared publicly (see the
+## README); without them, figures/figure_S7 is kept as shipped.
+if (scene_files_present(s7_scene_dir, s7_scenes, s7_maps_dir)) {
+  s7_rows <- lapply(s7_scenes, function(sc) {
+    monkeys <- lapply(names(s7_subjects), function(mk) {
+      d <- subset(s7_subjects[[mk]]$data, Scene == sc)
+      obs <- make_density_map(
+        d, img_width = img_width, img_height = img_height,
+        bin_size = bin_size, sigma_px = sigma_px,
+        normalize_map = normalize_map, use_fixated_only = use_fixated_only
+      )
+      pred <- model_map(predictor_grids[predictor_grids$scene == sc, ],
+                        s7_subjects[[mk]]$coefs,
+                        predictor_scaling[predictor_scaling$monkey == mk, ],
+                        nrow(obs), ncol(obs))
+      # the correlation shown is the one the model-map chunk computed for this scene
+      r <- model_vs_density$r[model_vs_density$Subject == mk &
+                                model_vs_density$Scene == sc]
+      stopifnot(length(r) == 1, isTRUE(all.equal(r, map_correlation(pred, obs)$r)))
+      list(fixations = subset(d, Fixated == 1, c(x, y)),
+           density = obs, model = pred, r = r)
+    })
+    names(monkeys) <- names(s7_subjects)
+    list(photo = read_scene_image(s7_scene_dir, sc),
+         meaning = read_npz_array(file.path(s7_maps_dir, "meaning_1440x1080",
+                                            paste0(sc, ".npz"))),
+         salience = read_npz_array(file.path(s7_maps_dir, "salience_1440x1080",
+                                             paste0(sc, ".npz"))),
+         monkeys = monkeys)
+  })
+
+  print(data.frame(
+    Scene = s7_scenes,
+    r_Monkey_V = sapply(s7_rows, function(x) round(x$monkeys[["Monkey V"]]$r, 3)),
+    r_Monkey_I = sapply(s7_rows, function(x) round(x$monkeys[["Monkey I"]]$r, 3))
+  ))
+
+  ## The images are resampled to the resolution of each file: 600 dpi for the PNG,
+  ## and 300 dpi for the PDF, which keeps it small.
+  for (s7_format in c("png", "pdf")) {
+    figure_S7 <- plot_scene_examples(
+      s7_rows, s7_fix_colors,
+      dpi = if (s7_format == "png") dpi_value else 300
+    )
+    ggsave(file.path(figures_dir, paste0("figure_S7.", s7_format)),
+           plot = figure_S7,
+           device = if (s7_format == "png") "png" else cairo_pdf,
+           width = 180, height = attr(figure_S7, "height_mm"), units = "mm",
+           dpi = dpi_value)
+  }
+} else {
+  cat("Scene photographs or maps not found: figures/figure_S7 is kept as shipped.\n")
+}
+
+knitr::include_graphics(file.path(figures_dir, "figure_S7.png"), dpi = dpi_value)
+
+```
+
+## Figure S8
+
+```{r Figure S8 - dominance analysis}
+
+## Figure 2G-H reports each predictor's unique contribution to the full model.
+## Here each predictor's contribution is also measured within every subset of the
+## others, as in dominance analysis.
+##
+## Three of the six subset models are the reduced models the Figure 2G-H
+## decomposition already uses, cached under the same file names, so neither
+## analysis refits what the other has fitted.
+
+dominance_stats <- lapply(
+  list(list(name = "Monkey V", out = R_output_Vennie, full = fit_fixation_GLMM_Vennie),
+       list(name = "Monkey I", out = R_output_Isaac,  full = fit_fixation_GLMM_Isaac)),
+  function(s) get_dominance_stats(s$full, out_dir = s$out,
+                                  monkey_name = s$name, seed_n = seed_n))
+
+dominance_increments <- bind_rows(lapply(dominance_stats, `[[`, "increments"))
+dominance_contrasts  <- bind_rows(lapply(dominance_stats, `[[`, "contrasts"))
+
+figure_S8 <- plot_dominance(dominance_increments)
+
+save_plots(
+  plot = figure_S8,
+  base_filename = "figure_S8",
+  width = 140,
+  height = 112
+)
+
+knitr::include_graphics(file.path(figures_dir, "figure_S8.png"), dpi = dpi_value)
+
+
+```
+
+## Figures S9 and S10
+
+```{r Figures S9 and S10 - content-balanced familiarity analysis}
+
+## Supporting figures for the content-matched familiarity analysis. The sets and
+## the fits are built in the "Content-matched familiarity models" chunk above,
+## which runs before Figure 4 because Figure 4 reports the matched models.
+## Nothing is refitted here.
+##
+## Figure S9  how far apart the two scene sets are on the five statistics, and
+##            what the primary matched set (0.1 SD) does to those differences.
+## Figure S10  the ten main effects and two-way interactions, all scenes against
+##            both matched criteria. This is where the all-scenes model is reported.
+##
+## Scene covariates come from code/1_create_GLMM_data/scene_covariates:
+## scene_statistics.py, meaning_salience_correlation.py and clutter_rosenholtz.py,
+## the last using the implementation of Rosenholtz et al. (2007) bundled
+## alongside it. All five are properties of the image, computed over the entire
+## scene.
+
+figure_S9 <- plot_content_selection(balanced_sets, capsule_dir, figures_dir)
+figure_S10 <- plot_content_comparison(balanced_sets, capsule_dir, figures_dir)
+
+## Familiarity terms across every model and animal, with interval widths.
+print(as.data.frame(
+  content_fits %>%
+    mutate(across(c(mean, low, high, width), ~ round(.x, 3)),
+           p_gt0 = round(p_gt0, 4)) %>%
+    select(monkey, model, n_scene, term, mean, low, high, width, p_gt0, excl0)
+), row.names = FALSE)
+
+knitr::include_graphics(file.path(figures_dir, c("figure_S9.png", "figure_S10.png")),
+                        dpi = dpi_value)
+
+```
+
+## Figure S11
+
+```{r Figure S11}
+
+## geom_jitter() draws on the random-number stream. Seeding it here keeps the
+## jitter the same wherever this chunk runs, including when it is run on its own.
+set.seed(seed_n)
+
+fixation_list <- list(
+  Vennie = Vennie_fixation_data,
+  Isaac  = Isaac_fixation_data
+)
+
+scene_fam_list <- list(
+  Vennie = df_GLMM_Vennie %>% distinct(Scene, Familiarity),
+  Isaac  = df_GLMM_Isaac  %>% distinct(Scene, Familiarity)
+)
+
+figure_S11 <- plot_engagement_by_familiarity(fixation_list, scene_fam_list)$plot
+
+save_plots(
+  plot = figure_S11,
+  base_filename = "figure_S11",  
+  width = 120,
+  height = 60
+)
+
+knitr::include_graphics(file.path(figures_dir, "figure_S11.png"), dpi = dpi_value)
+
+
+```
+
+## Figure S12
+
+```{r Figure S12 - count-matched engagement control}
+
+## Count-matched control (Figure S12). Every retained scene contributes at least 10
+## fixations, so the first 10 of each scene hold the fixation count constant.
+
+print_engagement_count_correlation(Vennie_fixation_data, "Monkey V")
+print_engagement_count_correlation(Isaac_fixation_data,  "Monkey I")
+
+count_control_stats <- bind_rows(lapply(
+  list(list(name = "Monkey V", df = df_GLMM_Vennie, out = R_output_Vennie,
+            full = fit_engagement_GLMM_Vennie),
+       list(name = "Monkey I", df = df_GLMM_Isaac,  out = R_output_Isaac,
+            full = fit_engagement_GLMM_Isaac)),
+  function(s) {
+
+    df_count_subset <- make_first_n_data(s$df, n_keep = 10)
+
+    fit_first10 <- load_or_fit_brms(
+      file.path(s$out, "engagement_model_first10.rds"),
+      quote(brm(
+        formula = Fixated ~ meaning * salience * center_proximity * Engagement + (1|Scene),
+        data    = df_count_subset,
+        family  = bernoulli(link = "logit"),
+        iter    = 6000,
+        warmup  = 2000,
+        chains  = 4,
+        control = list(adapt_delta = 0.95),
+        seed = seed_n
+      ))
+    )
+
+    get_count_control_stats(s$full, fit_first10, df_count_subset,
+                            monkey_name = s$name)
+  }))
+
+figure_S12 <- plot_count_control(count_control_stats)
+
+save_plots(
+  plot = figure_S12,
+  base_filename = "figure_S12",
+  width = 140,
+  height = 68
+)
+
+knitr::include_graphics(file.path(figures_dir, "figure_S12.png"), dpi = dpi_value)
+
+
+```
+
+## Engagement model across animals
+
+```{r Engagement model across animals}
+
+## The Results report the engagement effects across the two animals next to each
+## animal's own fit. Here the Engagement model is fitted to both animals together, with
+## monkey as a fixed factor coded +0.5 (Monkey V) and -0.5 (Monkey I) and crossed with
+## every term, so the main terms give the average of the two animals and the
+## interactions with monkey give the difference between them. Each animal keeps its own
+## scene intercepts, with their own SD, so no parameter is shared between the animals.
+## The same model is fitted to the first 10 fixations of each scene, the control of
+## Figure S12.
+
+stack_animals <- function(df_V, df_I) {
+  bind_rows(df_V %>% mutate(Monkey = "Monkey V", Monkey_c = 0.5),
+            df_I %>% mutate(Monkey = "Monkey I", Monkey_c = -0.5)) %>%
+    mutate(SceneID = paste(Monkey, Scene))
+}
+across_dir <- file.path(project_dir, "data", "recordings", "pooled", "secondary_data", "R_output")
+
+summarise_across <- function(x) {
+  h <- bayestestR::hdi(x, ci = 0.95)
+  sprintf("%+.3f [%+.3f, %+.3f], P(beta > 0) = %.4f", mean(x), h$CI_low, h$CI_high, mean(x > 0))
+}
+
+engagement_across <- lapply(
+  list(list(label = "All fixations", file = "engagement_model_both_animals.rds",
+            data = stack_animals(df_GLMM_Vennie, df_GLMM_Isaac), all_terms = TRUE),
+       list(label = "First 10 fixations", file = "engagement_model_first10_both_animals.rds",
+            data = stack_animals(make_first_n_data(df_GLMM_Vennie, n_keep = 10),
+                                 make_first_n_data(df_GLMM_Isaac, n_keep = 10)),
+            all_terms = FALSE)),
+  function(s) {
+    fit <- load_or_fit_brms(
+      file.path(across_dir, s$file),
+      quote(brm(
+        formula = Fixated ~ (meaning * salience * center_proximity * Engagement) * Monkey_c +
+          (1 | gr(SceneID, by = Monkey)),
+        data    = s$data,
+        family  = bernoulli(link = "logit"),
+        iter    = 6000,
+        warmup  = 2000,
+        chains  = 4,
+        control = list(adapt_delta = 0.95),
+        seed = seed_n
+      ))
+    )
+    # A cached fit must never be paired with data it was not estimated on.
+    stopifnot(nrow(fit$data) == nrow(s$data),
+              isTRUE(all.equal(fit$data$meaning, s$data$meaning, tolerance = 1e-8)))
+
+    d <- as_draws_df(fit)
+    cat(sprintf("--- Engagement model across animals: %s ---\n", s$label))
+    cat("  meaning x engagement, average of the two animals: ",
+        summarise_across(d$`b_meaning:Engagement`), "\n", sep = "")
+    # The Results report the other terms for all fixations only.
+    if (s$all_terms) {
+      cat("  salience x engagement, average of the two animals: ",
+          summarise_across(d$`b_salience:Engagement`), "\n", sep = "")
+      cat("  meaning minus salience x engagement, average: ",
+          summarise_across(d$`b_meaning:Engagement` - d$`b_salience:Engagement`), "\n", sep = "")
+      cat("  meaning x engagement, Monkey V minus Monkey I: ",
+          summarise_across(d$`b_meaning:Engagement:Monkey_c`), "\n", sep = "")
+    }
+    invisible(fit)
+  })
+
+```
+
+## Engagement and general state
+
+```{r Engagement and general state}
+
+## Two measures of state are taken on each trial before the scene appears
+## (code/0_extract_fixations/extract_trial_state.m writes trial_state.csv): the
+## fixation acquisition time, from fixation-point onset to the entry of gaze into the
+## fixation window, and the local abort rate, the proportion of trials in which
+## fixation was acquired and then broken during the 500 ms fixation period, among the
+## 25 trials with acquired fixation before and after each trial, the trial itself
+## left out (helper_fun/modeling/state_measures.R). Engagement is regressed on both
+## over each animal's analyzed scenes, and the Engagement model, per animal and
+## across animals, is refitted with engagement replaced by the residual, z-scored
+## over the sampled locations like the original. The Results and Methods quote the
+## variance explained, the medians and ranges of the measures, and the engagement
+## terms printed here.
+
+state_sets <- list(
+  list(name = "Monkey V", animal = "Vennie", session = "093025_block1",
+       df = df_GLMM_Vennie, out = R_output_Vennie),
+  list(name = "Monkey I", animal = "Isaac",  session = "100225_block1",
+       df = df_GLMM_Isaac,  out = R_output_Isaac))
+
+state_control <- lapply(state_sets, function(s) {
+  sec <- file.path(project_dir, "data", "recordings", s$animal, s$session, "secondary_data")
+  trial_state   <- read.csv(file.path(sec, "trial_state.csv"))
+  trial_summary <- read.csv(file.path(sec, "trial_summary.csv"))
+  res <- residualize_engagement(s$df, trial_summary, state_by_scene(trial_state, half_window = 25))
+
+  ps <- res$per_scene
+  cat(sprintf("--- %s: general state measures (%d analyzed scenes) ---\n", s$name, nrow(ps)))
+  cat(sprintf("  fixation acquisition time: median %.0f ms\n", median(ps$AcquisitionTime)))
+  cat(sprintf("  local abort rate: %.0f%% to %.0f%%\n",
+              100 * min(ps$abort_rate), 100 * max(ps$abort_rate)))
+  cat(sprintf("  variance in engagement explained (R2): %.3f\n", summary(res$model)$r.squared))
+  # Correlation of the residual with the residual at windows of 20 to 50 trials.
+  sens <- sapply(c(20, 30, 40, 50), function(w) {
+    alt <- residualize_engagement(s$df, trial_summary, state_by_scene(trial_state, half_window = w))
+    cor(alt$per_scene$residual[match(ps$Scene, alt$per_scene$Scene)], ps$residual)
+  })
+  cat(sprintf("  r with the residual at windows of 20, 30, 40, 50 trials: %s\n",
+              paste(sprintf("%.4f", sens), collapse = ", ")))
+
+  fit <- load_or_fit_brms(
+    file.path(s$out, "engagement_model_state_control.rds"),
+    quote(brm(
+      formula = Fixated ~ meaning * salience * center_proximity * Engagement + (1|Scene),
+      data    = res$data,
+      family  = bernoulli(link = "logit"),
+      iter    = 6000,
+      warmup  = 2000,
+      chains  = 4,
+      control = list(adapt_delta = 0.95),
+      seed = seed_n
+    ))
+  )
+  # A cached fit must never be paired with data it was not estimated on.
+  stopifnot(nrow(fit$data) == nrow(res$data),
+            isTRUE(all.equal(fit$data$Engagement, res$data$Engagement, tolerance = 1e-8)))
+  d <- as_draws_df(fit)
+  cat("  meaning x engagement: ", summarise_across(d$`b_meaning:Engagement`), "\n", sep = "")
+  res$data
+})
+
+state_across_data <- stack_animals(state_control[[1]], state_control[[2]])
+fit_state_across <- load_or_fit_brms(
+  file.path(across_dir, "engagement_model_state_control_both_animals.rds"),
+  quote(brm(
+    formula = Fixated ~ (meaning * salience * center_proximity * Engagement) * Monkey_c +
+      (1 | gr(SceneID, by = Monkey)),
+    data    = state_across_data,
+    family  = bernoulli(link = "logit"),
+    iter    = 6000,
+    warmup  = 2000,
+    chains  = 4,
+    control = list(adapt_delta = 0.95),
+    seed = seed_n
+  ))
+)
+stopifnot(nrow(fit_state_across$data) == nrow(state_across_data),
+          isTRUE(all.equal(fit_state_across$data$Engagement, state_across_data$Engagement,
+                           tolerance = 1e-8)))
+d <- as_draws_df(fit_state_across)
+cat("--- Across animals, engagement with the state measures removed ---\n")
+cat("  meaning x engagement, average of the two animals: ",
+    summarise_across(d$`b_meaning:Engagement`), "\n", sep = "")
+cat("  meaning minus salience x engagement, average: ",
+    summarise_across(d$`b_meaning:Engagement` - d$`b_salience:Engagement`), "\n", sep = "")
+
+```
+
+## Engagement diagnostics
+
+```{r Engagement diagnostics}
+
+## Per-trial summaries written by stage 0 (cclab_edf_to_csv.m): how each 5 s
+## window was spent and gaze falling outside the image.
+trial_summary_files <- list(
+  `Monkey V` = file.path(project_dir, "data", "recordings", "Vennie", "093025_block1",
+                         "secondary_data", "trial_summary.csv"),
+  `Monkey I` = file.path(project_dir, "data", "recordings", "Isaac", "100225_block1",
+                         "secondary_data", "trial_summary.csv")
+)
+
+## Same scene-exclusion rule as the main analysis. Fixation counts are taken after
+## the first fixation after scene onset is dropped, hence the -1.
+apply_scene_filter <- function(ts, min_fixations = 10, min_engaged_ms = 2000) {
+  ts %>% filter(!str_starts(Scene, "practice"),
+                (n_fix_in_image - 1) >= min_fixations,
+                engagement_ms >= min_engaged_ms)
+}
+
+## Reported in the Methods: allocation of the viewing window, and the step from
+## raw fixation time to the analyzed Engagement value.
+for (mk in names(trial_summary_files)) {
+  ts <- read.csv(trial_summary_files[[mk]])
+  get_viewing_window_stats(ts, monkey_name = mk)
+  get_engagement_reconciliation(ts, apply_scene_filter(ts)$Scene, monkey_name = mk)
+  cat("\n")
+}
+
+
+```
+
+## Table S1
+
+```{r Table S1 - Variance explained and predictive accuracies}
+
+#------------------------------------------------------------------------------
+# Compute for all models
+#------------------------------------------------------------------------------
+
+fits <- list(
+  Fixation_Vennie    = fit_fixation_GLMM_Vennie,
+  Fixation_Isaac     = fit_fixation_GLMM_Isaac,
+  Familiarity_Vennie = fit_familiarity_matched_Vennie,
+  Familiarity_Isaac  = fit_familiarity_matched_Isaac,
+  Engagement_Vennie  = fit_engagement_GLMM_Vennie,
+  Engagement_Isaac   = fit_engagement_GLMM_Isaac
+)
+
+r2_hdi_table  <- purrr::imap_dfr(fits, ~ bayes_r2_hdi(.x), .id = "Model")
+cor_hdi_table <- purrr::imap_dfr(fits, ~ bayes_cor_hdi(.x), .id = "Model")
+
+r2_hdi_table
+cor_hdi_table
+
+```
+
+## Table S2
+
+```{r Table S2 - Familiarity model}
+
+## Table S2 reports the model behind Figure 4, which is fitted on the
+## content-matched scenes (0.1 SD criterion). The all-scenes model is reported
+## in Figure S10 only, labeled "All scenes" (Figures S9 and S10 chunk).
+
+## Vennie
+# Display model summary
+print(summary(fit_familiarity_matched_Vennie))
+
+# HDI
+draws_familiarity_matched_Vennie <- as_draws_df(fit_familiarity_matched_Vennie)
+bayestestR::hdi(draws_familiarity_matched_Vennie$b_Intercept, ci = 0.95)
+bayestestR::hdi(draws_familiarity_matched_Vennie$b_meaning, ci = 0.95)
+bayestestR::hdi(draws_familiarity_matched_Vennie$b_salience, ci = 0.95)
+bayestestR::hdi(draws_familiarity_matched_Vennie$b_center_proximity, ci = 0.95)
+bayestestR::hdi(draws_familiarity_matched_Vennie$b_Familiarity, ci = 0.95)
+bayestestR::hdi(draws_familiarity_matched_Vennie$`b_meaning:salience`, ci = 0.95)
+bayestestR::hdi(draws_familiarity_matched_Vennie$`b_meaning:center_proximity`, ci = 0.95)
+bayestestR::hdi(draws_familiarity_matched_Vennie$`b_salience:center_proximity`, ci = 0.95)
+bayestestR::hdi(draws_familiarity_matched_Vennie$`b_meaning:Familiarity`, ci = 0.95)
+bayestestR::hdi(draws_familiarity_matched_Vennie$`b_salience:Familiarity`, ci = 0.95)
+bayestestR::hdi(draws_familiarity_matched_Vennie$`b_center_proximity:Familiarity`, ci = 0.95)
+bayestestR::hdi(draws_familiarity_matched_Vennie$sd_Scene__Intercept, ci = 0.95)
+
+# P(β > 0 | data)
+b_cols <- grep("^b_", names(draws_familiarity_matched_Vennie), value = TRUE)
+sd_cols <- grep("^sd_Scene__Intercept$", names(draws_familiarity_matched_Vennie), value = TRUE)
+all_cols <- c(b_cols, sd_cols)
+p_gt0 <- sapply(all_cols, \(nm) mean(draws_familiarity_matched_Vennie[[nm]] > 0))
+p_lt0 <- sapply(all_cols, \(nm) mean(draws_familiarity_matched_Vennie[[nm]] < 0))
+labels <- c(
+  sub("^b_", "", b_cols),
+  if (length(sd_cols) == 1) "SD(Scene intercept)" else sd_cols
+)
+out_familiarity_GLMM_Vennie <- data.frame(
+  Parameter = labels,
+  P_gt_0 = p_gt0,
+  P_lt_0 = p_lt0
+)
+out_familiarity_GLMM_Vennie[order(out_familiarity_GLMM_Vennie$P_gt_0, decreasing = TRUE), ]
+
+
+
+## Isaac
+# Display model summary
+print(summary(fit_familiarity_matched_Isaac))
+
+# HDI
+draws_familiarity_matched_Isaac <- as_draws_df(fit_familiarity_matched_Isaac)
+bayestestR::hdi(draws_familiarity_matched_Isaac$b_Intercept, ci = 0.95)
+bayestestR::hdi(draws_familiarity_matched_Isaac$b_meaning, ci = 0.95)
+bayestestR::hdi(draws_familiarity_matched_Isaac$b_salience, ci = 0.95)
+bayestestR::hdi(draws_familiarity_matched_Isaac$b_center_proximity, ci = 0.95)
+bayestestR::hdi(draws_familiarity_matched_Isaac$b_Familiarity, ci = 0.95)
+bayestestR::hdi(draws_familiarity_matched_Isaac$`b_meaning:salience`, ci = 0.95)
+bayestestR::hdi(draws_familiarity_matched_Isaac$`b_meaning:center_proximity`, ci = 0.95)
+bayestestR::hdi(draws_familiarity_matched_Isaac$`b_salience:center_proximity`, ci = 0.95)
+bayestestR::hdi(draws_familiarity_matched_Isaac$`b_meaning:Familiarity`, ci = 0.95)
+bayestestR::hdi(draws_familiarity_matched_Isaac$`b_salience:Familiarity`, ci = 0.95)
+bayestestR::hdi(draws_familiarity_matched_Isaac$`b_center_proximity:Familiarity`, ci = 0.95)
+bayestestR::hdi(draws_familiarity_matched_Isaac$sd_Scene__Intercept, ci = 0.95)
+
+# P(β > 0 | data)
+b_cols <- grep("^b_", names(draws_familiarity_matched_Isaac), value = TRUE)
+sd_cols <- grep("^sd_Scene__Intercept$", names(draws_familiarity_matched_Isaac), value = TRUE)
+all_cols <- c(b_cols, sd_cols)
+p_gt0 <- sapply(all_cols, \(nm) mean(draws_familiarity_matched_Isaac[[nm]] > 0))
+p_lt0 <- sapply(all_cols, \(nm) mean(draws_familiarity_matched_Isaac[[nm]] < 0))
+labels <- c(
+  sub("^b_", "", b_cols),
+  if (length(sd_cols) == 1) "SD(Scene intercept)" else sd_cols
+)
+out_familiarity_GLMM_Isaac <- data.frame(
+  Parameter = labels,
+  P_gt_0 = p_gt0,
+  P_lt_0 = p_lt0
+)
+out_familiarity_GLMM_Isaac[order(out_familiarity_GLMM_Isaac$P_gt_0, decreasing = TRUE), ]
+
+```
+
+## Table S3
+
+```{r Table S3 - image statistics in the matched sets}
+
+## Every measured scene statistic (the five the matching constrains and the
+## five low-level image statistics it does not), compared between familiar and
+## unfamiliar scenes in all analyzed scenes and in each matched set.
+
+image_balance <- compare_image_statistics(balanced_sets, capsule_dir)
+print_image_statistics(image_balance)
+
+# Both animals in one table, saved under recordings/pooled/.
+write.csv(image_balance,
+          file.path(capsule_dir, "data", "recordings", "pooled", "secondary_data",
+                    "table_S3_image_statistics_balance.csv"),
+          row.names = FALSE)
+
+```
+
+## Table S4
+
+```{r Table S4 - colorfulness and edge energy covariates}
+
+## The primary matched Familiarity model is refitted with colorfulness or edge
+## energy as a covariate interacting with each spatial predictor, one fit per
+## statistic, and the familiarity terms are compared.
+
+covariate_models <- fit_covariate_models(capsule_dir, primary_key, seed_n = seed_n)
+print_covariate_models(covariate_models)
+
+write.csv(covariate_models,
+          file.path(capsule_dir, "data", "recordings", "pooled", "secondary_data",
+                    "table_S4_covariates.csv"),
+          row.names = FALSE)
+
+```
+
+## Table S5
+
+```{r Table S5 - Engagement model}
+
+## Vennie
+# Display model summary
+print(summary(fit_engagement_GLMM_Vennie))
+
+# HDI
+draws_engagement_GLMM_Vennie <- as_draws_df(fit_engagement_GLMM_Vennie)
+bayestestR::hdi(draws_engagement_GLMM_Vennie$b_Intercept, ci = 0.95)
+bayestestR::hdi(draws_engagement_GLMM_Vennie$b_meaning, ci = 0.95)
+bayestestR::hdi(draws_engagement_GLMM_Vennie$b_salience, ci = 0.95)
+bayestestR::hdi(draws_engagement_GLMM_Vennie$b_center_proximity, ci = 0.95)
+bayestestR::hdi(draws_engagement_GLMM_Vennie$b_Engagement, ci = 0.95)
+bayestestR::hdi(draws_engagement_GLMM_Vennie$`b_meaning:salience`, ci = 0.95)
+bayestestR::hdi(draws_engagement_GLMM_Vennie$`b_meaning:center_proximity`, ci = 0.95)
+bayestestR::hdi(draws_engagement_GLMM_Vennie$`b_salience:center_proximity`, ci = 0.95)
+bayestestR::hdi(draws_engagement_GLMM_Vennie$`b_meaning:Engagement`, ci = 0.95)
+bayestestR::hdi(draws_engagement_GLMM_Vennie$`b_salience:Engagement`, ci = 0.95)
+bayestestR::hdi(draws_engagement_GLMM_Vennie$`b_center_proximity:Engagement`, ci = 0.95)
+bayestestR::hdi(draws_engagement_GLMM_Vennie$sd_Scene__Intercept, ci = 0.95)
+
+# P(β > 0 | data)
+b_cols <- grep("^b_", names(draws_engagement_GLMM_Vennie), value = TRUE)
+sd_cols <- grep("^sd_Scene__Intercept$", names(draws_engagement_GLMM_Vennie), value = TRUE)
+all_cols <- c(b_cols, sd_cols)
+p_gt0 <- sapply(all_cols, \(nm) mean(draws_engagement_GLMM_Vennie[[nm]] > 0))
+p_lt0 <- sapply(all_cols, \(nm) mean(draws_engagement_GLMM_Vennie[[nm]] < 0))
+labels <- c(
+  sub("^b_", "", b_cols),
+  if (length(sd_cols) == 1) "SD(Scene intercept)" else sd_cols
+)
+out_engagement_GLMM_Vennie <- data.frame(
+  Parameter = labels,
+  P_gt_0 = p_gt0,
+  P_lt_0 = p_lt0
+)
+out_engagement_GLMM_Vennie[order(out_engagement_GLMM_Vennie$P_gt_0, decreasing = TRUE), ]
+
+
+## Isaac
+# Display model summary
+print(summary(fit_engagement_GLMM_Isaac))
+
+# HDI
+draws_engagement_GLMM_Isaac <- as_draws_df(fit_engagement_GLMM_Isaac)
+bayestestR::hdi(draws_engagement_GLMM_Isaac$b_Intercept, ci = 0.95)
+bayestestR::hdi(draws_engagement_GLMM_Isaac$b_meaning, ci = 0.95)
+bayestestR::hdi(draws_engagement_GLMM_Isaac$b_salience, ci = 0.95)
+bayestestR::hdi(draws_engagement_GLMM_Isaac$b_center_proximity, ci = 0.95)
+bayestestR::hdi(draws_engagement_GLMM_Isaac$b_Engagement, ci = 0.95)
+bayestestR::hdi(draws_engagement_GLMM_Isaac$`b_meaning:salience`, ci = 0.95)
+bayestestR::hdi(draws_engagement_GLMM_Isaac$`b_meaning:center_proximity`, ci = 0.95)
+bayestestR::hdi(draws_engagement_GLMM_Isaac$`b_salience:center_proximity`, ci = 0.95)
+bayestestR::hdi(draws_engagement_GLMM_Isaac$`b_meaning:Engagement`, ci = 0.95)
+bayestestR::hdi(draws_engagement_GLMM_Isaac$`b_salience:Engagement`, ci = 0.95)
+bayestestR::hdi(draws_engagement_GLMM_Isaac$`b_center_proximity:Engagement`, ci = 0.95)
+bayestestR::hdi(draws_engagement_GLMM_Isaac$sd_Scene__Intercept, ci = 0.95)
+
+# P(β > 0 | data)
+b_cols <- grep("^b_", names(draws_engagement_GLMM_Isaac), value = TRUE)
+sd_cols <- grep("^sd_Scene__Intercept$", names(draws_engagement_GLMM_Isaac), value = TRUE)
+all_cols <- c(b_cols, sd_cols)
+p_gt0 <- sapply(all_cols, \(nm) mean(draws_engagement_GLMM_Isaac[[nm]] > 0))
+p_lt0 <- sapply(all_cols, \(nm) mean(draws_engagement_GLMM_Isaac[[nm]] < 0))
+labels <- c(
+  sub("^b_", "", b_cols),
+  if (length(sd_cols) == 1) "SD(Scene intercept)" else sd_cols
+)
+out_engagement_GLMM_Isaac <- data.frame(
+  Parameter = labels,
+  P_gt_0 = p_gt0,
+  P_lt_0 = p_lt0
+)
+out_engagement_GLMM_Isaac[order(out_engagement_GLMM_Isaac$P_gt_0, decreasing = TRUE), ]
+
+
+```
+
+## Tables S6 and S7
+
+```{r Table S6 & S7 - multicollinearity and diagnostics}
+
+# Fixation model
+report_posterior_collinearity(fit_fixation_GLMM_Vennie)
+report_posterior_collinearity(fit_fixation_GLMM_Isaac)
+
+# Familiarity model (content-matched scenes)
+report_posterior_collinearity(fit_familiarity_matched_Vennie)
+report_posterior_collinearity(fit_familiarity_matched_Isaac)
+
+# Engagement model
+report_posterior_collinearity(fit_engagement_GLMM_Vennie)
+report_posterior_collinearity(fit_engagement_GLMM_Isaac)
+
+# Temporal model: Table S7 only. Table S6 covers the three main models, so only the
+# diagnostics of its non-interaction terms are printed here.
+for (s in list(list("Monkey V", R_output_Vennie), list("Monkey I", R_output_Isaac))) {
+  invisible(capture.output(diag_temporal <- report_posterior_collinearity(
+    readRDS(file.path(s[[2]], "temporal_model", "temporal_model.rds")))$diag_b))
+  cat("\nTemporal model,", s[[1]], "\n")
+  print(data.frame(variable = diag_temporal$variable, rhat = round(diag_temporal$rhat, 3),
+                   ess_bulk = round(diag_temporal$ess_bulk)), row.names = FALSE)
+}
+
+
+```
