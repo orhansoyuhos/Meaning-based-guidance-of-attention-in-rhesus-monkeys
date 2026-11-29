@@ -190,7 +190,7 @@ fit_covariate_models <- function(capsule_dir, primary_key, seed_n = 1) {
     r_out <- file.path(capsule_dir, "data/recordings", s$dir,
                        "secondary_data/R_output/content_control")
     ref <- readRDS(file.path(r_out, sprintf("familiarity_matched_%s.rds", primary_key)))
-    out[[length(out) + 1]] <- summarise(ref, "Matched, reported", s$name, fam_terms)
+    out[[length(out) + 1]] <- summarise(ref, "Matched (Table S2)", s$name, fam_terms)
 
     for (cv in names(.TABLE_S4_COVARIATES)) {
       spec <- .TABLE_S4_COVARIATES[[cv]]
