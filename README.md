@@ -8,7 +8,7 @@ for the manuscript listed below. The data are on Zenodo (see [Data](#data)).
 
 Soyuhos, O., Hayes, T. R., Hu, W., Hamel, T. P., Sevak, B., Henderson, J. M., & Chen, X. (2026).
 Meaning-based guidance of attention in rhesus monkeys during naturalistic scene viewing.
-https://doi.org/10.64898/2026.03.11.711223
+*eLife*. https://doi.org/10.7554/eLife.111311
 
 Correspondence: Xiaomo Chen (xmch@ucdavis.edu)
 
