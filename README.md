@@ -14,8 +14,9 @@ Correspondence: Xiaomo Chen (xmch@ucdavis.edu)
 
 ## Data
 
-The data are available on Zenodo ([Zenodo DOI]). Download `data.zip` and unzip it in the root
-of this repository, so that `data/` sits beside `code/`; `data/README.md` describes the files.
+The data are available on Zenodo (https://doi.org/10.5281/zenodo.24639928). Download
+`data.zip` and unzip it in the root of this repository, so that `data/` sits beside `code/`;
+`data/README.md` describes the files.
 The data include the raw EyeLink recordings, every derived table and the fitted models, so the
 analyses run without refitting.
 
