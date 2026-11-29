@@ -10,8 +10,6 @@ Soyuhos, O., Hayes, T. R., Hu, W., Hamel, T. P., Sevak, B., Henderson, J. M., & 
 Meaning-based guidance of attention in rhesus monkeys during naturalistic scene viewing.
 *eLife*. https://doi.org/10.7554/eLife.111311
 
-Correspondence: Xiaomo Chen (xmch@ucdavis.edu)
-
 ## Data
 
 The data are available on Zenodo (https://doi.org/10.5281/zenodo.24639928). Download
