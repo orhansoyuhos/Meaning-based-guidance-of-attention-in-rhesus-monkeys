@@ -6,7 +6,7 @@ for the manuscript listed below. The data are on Zenodo (see [Data](#data)).
 
 ## Citation
 
-Soyuhos, O., Hayes, T. R., Hu, W., Hamel, T. P., Sevak, B., Henderson, J. M., & Chen, X. (2026).
+> Soyuhos, O., Hayes, T. R., Hu, W., Hamel, T. P., Sevak, B., Henderson, J. M., & Chen, X. (2026).
 Meaning-based guidance of attention in rhesus monkeys during naturalistic scene viewing.
 *eLife*. https://doi.org/10.7554/eLife.111311
 
@@ -16,12 +16,9 @@ The data are available on Zenodo (https://doi.org/10.5281/zenodo.24639928). Down
 `data.zip` and unzip it in the root of this repository, so that `data/` sits beside `code/`;
 `data/README.md` describes the files.
 The data include the raw EyeLink recordings, every derived table and the fitted models, so the
-analyses run without refitting.
-
-The photographs and maps of the 100 familiar scenes are not shared, because they show the
+analyses run without refitting. The photographs and maps of the 100 familiar scenes are not shared, because they show the
 animals' housing and laboratory rooms. They are available from the corresponding author on
-request. Every statistic and table can be reproduced without them; the Figure 3 and Figure S7
-chunks, which draw the scenes, then keep the figures already in `figures/`.
+request. Every statistic and table can be reproduced without them.
 
 ## Repository Structure
 
@@ -89,8 +86,7 @@ scene, so it needs the familiar scenes.
 
 Tables 1, S1, S2 and S5–S7 are printed in the report; Tables S3 and S4 are also written to
 `data/recordings/pooled/secondary_data/`. Figures 1A (task) and 4A (example scenes) are not made
-by the code. Figure 1B is drawn by a block of the notebook that is disabled by default, because
-it reads the maps through Python (`reticulate`) and shows a familiar scene.
+by the code. Figure 1B is drawn by a block of the notebook that is disabled by default.
 
 ## Requirements
 
